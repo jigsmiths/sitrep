@@ -30,6 +30,8 @@ tabs:
     filters: is:open author:@me review:approved
   - title: Mine
     type: mine
+  - title: Work
+    type: tickets
 `)
 	cfg, problems, err := Load(path)
 	if err != nil || len(problems) != 0 {
@@ -42,6 +44,7 @@ tabs:
 		{Title: "Attention", Kind: TabAttention},
 		{Title: "Approved", Kind: TabReviews, Connection: "code", Filters: "is:open author:@me review:approved"},
 		{Title: "Mine", Kind: TabMine},
+		{Title: "Work", Kind: TabTickets},
 	}
 	if !slices.Equal(cfg.Tabs, want) {
 		t.Errorf("tabs: got %+v, want %+v", cfg.Tabs, want)
@@ -57,7 +60,7 @@ func TestLoadDefaultsRefreshAndTabs(t *testing.T) {
 	if cfg.Refresh != 5*time.Minute {
 		t.Errorf("refresh: got %v, want 5 minutes", cfg.Refresh)
 	}
-	if got, want := tabTitles(cfg.Tabs), []string{"Attention", "Mine"}; !slices.Equal(got, want) {
+	if got, want := tabTitles(cfg.Tabs), []string{"Attention", "Mine", "Tickets"}; !slices.Equal(got, want) {
 		t.Errorf("tabs: got %q, want %q", got, want)
 	}
 

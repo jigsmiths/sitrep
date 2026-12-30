@@ -73,18 +73,21 @@ func (b Board) Load(ctx context.Context, previous Snapshot) Snapshot {
 	return b.load(ctx, previous, everything)
 }
 
-// The Attention and Mine tabs share one fetch, so loading either refreshes both.
 func (b Board) LoadTab(ctx context.Context, previous Snapshot, tab int) Snapshot {
 	if len(previous.Tabs) != len(b.Tabs) || tab < 0 || tab >= len(b.Tabs) {
 		return b.Load(ctx, previous)
 	}
-	switch b.Tabs[tab].Kind {
-	case config.TabReviews:
+	switch kind := b.Tabs[tab].Kind; {
+	case kind == config.TabReviews:
 		return b.load(ctx, previous, fetchScope{searchTabs: []int{tab}})
-	case config.TabAttention, config.TabMine:
+	case showsConnectionLists(kind):
 		return b.load(ctx, previous, fetchScope{connectionLists: true})
 	}
 	return previous
+}
+
+func showsConnectionLists(kind config.TabKind) bool {
+	return kind == config.TabAttention || kind == config.TabMine || kind == config.TabTickets
 }
 
 func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Snapshot {
@@ -163,6 +166,8 @@ func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Sn
 			tab.Problem = configured.Problem
 		case config.TabAttention:
 			tab.Rows, tab.Taken = rows, snapshot.listsTaken
+		case config.TabTickets:
+			tab.Rows, tab.Taken = attention.AssignedTickets(merged.Reviews, merged.Tickets), snapshot.listsTaken
 		case config.TabMine:
 			tab.Taken = snapshot.listsTaken
 			for _, review := range merged.Reviews.Authored {
