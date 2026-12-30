@@ -1,0 +1,304 @@
+// Package tui is the interactive view.
+package tui
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/jigsmiths/sitrep/internal/attention"
+	"github.com/jigsmiths/sitrep/internal/board"
+	"github.com/jigsmiths/sitrep/internal/config"
+)
+
+type Options struct {
+	Load     func(ctx context.Context, previous board.Snapshot) board.Snapshot
+	Open     func(url string) error
+	Now      func() time.Time
+	Refresh  time.Duration
+	Titles   []string         // shown before the first snapshot
+	Problems []config.Problem // from startup, so no refresh mends them
+}
+
+type phase int
+
+const (
+	firstLoad phase = iota
+	idle
+	refreshing
+)
+
+type Model struct {
+	ctx     context.Context
+	options Options
+	styles  styles
+	width   int
+	height  int
+
+	snapshot board.Snapshot
+	phase    phase
+
+	tab          int
+	cursors      []cursor
+	filter       string
+	typingFilter bool
+	showPreview  bool
+	notice       string // the answer to the last key, until the next key
+
+	seen    map[string]string // each row's state and reasons in the snapshot, by row id
+	changed map[string]bool   // rows that differ from the snapshot before, until the cursor has left them
+}
+
+type cursor struct {
+	index int
+	id    string // the row under the cursor, so a refresh that moves the row moves the cursor
+	top   int
+}
+
+func New(ctx context.Context, options Options) Model {
+	tabs := make([]board.Tab, len(options.Titles))
+	for i, title := range options.Titles {
+		tabs[i].Title = title
+	}
+	return Model{
+		ctx:         ctx,
+		options:     options,
+		styles:      newStyles(true),
+		snapshot:    board.Snapshot{Tabs: tabs},
+		cursors:     make([]cursor, len(tabs)),
+		showPreview: true,
+		changed:     map[string]bool{},
+	}
+}
+
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.load(), m.tick(), tea.RequestBackgroundColor)
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.scroll()
+	case tea.BackgroundColorMsg:
+		m.styles = newStyles(msg.IsDark())
+	case tickMsg:
+		if m.phase != idle {
+			return m, m.tick()
+		}
+		m.phase = refreshing
+		return m, tea.Batch(m.tick(), m.load())
+	case snapshotMsg:
+		m.apply(msg.snapshot)
+	case openedMsg:
+		if msg.err != nil {
+			m.notice = "Cannot open the link: " + msg.err.Error()
+		}
+	case tea.KeyPressMsg:
+		return m.onKey(msg)
+	}
+	return m, nil
+}
+
+func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.notice = ""
+	name := msg.String()
+	switch {
+	case name == "ctrl+c":
+		return m, tea.Quit
+	case m.typingFilter:
+		m.onFilterKey(name, tea.Key(msg).Text)
+		return m, nil
+	}
+
+	row, onRow := m.selected()
+	switch name {
+	case "q":
+		return m, tea.Quit
+	case "j", "down":
+		m.moveTo(m.index() + 1)
+	case "k", "up":
+		m.moveTo(m.index() - 1)
+	case "g", "home":
+		m.moveTo(0)
+	case "G", "end":
+		m.moveTo(len(m.visible(m.tab)) - 1)
+	case "tab", "right":
+		m.switchTab(1)
+	case "shift+tab", "left":
+		m.switchTab(-1)
+	case "r":
+		if m.phase == idle {
+			m.phase = refreshing
+			return m, m.load()
+		}
+	case "/":
+		m.typingFilter = true
+	case "esc":
+		m.filter = ""
+		m.restoreCursors()
+	case "P":
+		m.showPreview = !m.showPreview
+		m.scroll()
+	case "enter":
+		if onRow {
+			return m.follow(row, row.OpenURL, "link")
+		}
+	case "p":
+		if onRow {
+			return m.follow(row, row.Review.URL, "review")
+		}
+	case "l":
+		if onRow {
+			return m.follow(row, row.Ticket.URL, "ticket")
+		}
+	}
+	return m, nil
+}
+
+func (m Model) follow(row attention.Row, url, what string) (tea.Model, tea.Cmd) {
+	if url == "" {
+		m.notice = "This row has no " + what
+		return m, nil
+	}
+	delete(m.changed, rowID(row))
+	return m, m.open(url)
+}
+
+func (m *Model) onFilterKey(name, text string) {
+	switch name {
+	case "enter":
+		m.typingFilter = false
+	case "esc":
+		m.typingFilter = false
+		m.filter = ""
+	case "backspace":
+		_, size := utf8.DecodeLastRuneInString(m.filter)
+		m.filter = m.filter[:len(m.filter)-size]
+	default:
+		m.filter += text
+	}
+	m.restoreCursors()
+}
+
+func (m *Model) apply(snapshot board.Snapshot) {
+	seen := map[string]string{}
+	for _, tab := range snapshot.Tabs {
+		for _, row := range tab.Rows {
+			seen[rowID(row)] = row.State.String() + "\n" + strings.Join(row.Reasons, "\n")
+		}
+	}
+	if m.phase != firstLoad {
+		for id, now := range seen {
+			if before, known := m.seen[id]; !known || before != now {
+				m.changed[id] = true
+			}
+		}
+	}
+	for id := range m.changed {
+		if _, present := seen[id]; !present {
+			delete(m.changed, id)
+		}
+	}
+	m.seen, m.snapshot, m.phase = seen, snapshot, idle
+	if len(m.cursors) != len(snapshot.Tabs) {
+		m.cursors = make([]cursor, len(snapshot.Tabs))
+		m.tab = max(0, min(m.tab, len(snapshot.Tabs)-1))
+	}
+	m.restoreCursors()
+}
+
+func rowID(row attention.Row) string {
+	return row.Ticket.URL + "\n" + row.Review.URL
+}
+
+func (m Model) visible(tab int) []attention.Row {
+	if tab >= len(m.snapshot.Tabs) {
+		return nil
+	}
+	rows := m.snapshot.Tabs[tab].Rows
+	if m.filter == "" {
+		return rows
+	}
+	wanted := strings.ToLower(m.filter)
+	var matching []attention.Row
+	for _, row := range rows {
+		text := []string{row.State.String(), row.Key, row.Title, row.Review.Repo, row.Review.Author, row.Ticket.Status}
+		if strings.Contains(strings.ToLower(strings.Join(append(text, row.Reasons...), "\n")), wanted) {
+			matching = append(matching, row)
+		}
+	}
+	return matching
+}
+
+func (m Model) index() int {
+	if m.tab >= len(m.cursors) {
+		return 0
+	}
+	return m.cursors[m.tab].index
+}
+
+func (m Model) selected() (attention.Row, bool) {
+	rows := m.visible(m.tab)
+	if m.index() >= len(rows) {
+		return attention.Row{}, false
+	}
+	return rows[m.index()], true
+}
+
+func (m *Model) moveTo(index int) {
+	rows := m.visible(m.tab)
+	index = max(0, min(index, len(rows)-1))
+	if len(rows) == 0 || index == m.index() {
+		return
+	}
+	m.leaveRow()
+	m.cursors[m.tab].index, m.cursors[m.tab].id = index, rowID(rows[index])
+	m.scroll()
+}
+
+func (m *Model) switchTab(step int) {
+	count := len(m.snapshot.Tabs)
+	if count < 2 {
+		return
+	}
+	m.leaveRow()
+	m.tab = (m.tab + step + count) % count
+	m.scroll()
+}
+
+func (m *Model) leaveRow() {
+	if row, onRow := m.selected(); onRow {
+		delete(m.changed, rowID(row))
+	}
+}
+
+// A cursor whose row is gone goes to the nearest row.
+func (m *Model) restoreCursors() {
+	for i := range m.cursors {
+		rows := m.visible(i)
+		c := &m.cursors[i]
+		if at := slices.IndexFunc(rows, func(row attention.Row) bool { return rowID(row) == c.id }); at >= 0 {
+			c.index = at
+		}
+		c.index = max(0, min(c.index, len(rows)-1))
+		c.id = ""
+		if len(rows) > 0 {
+			c.id = rowID(rows[c.index])
+		}
+	}
+	m.scroll()
+}
+
+func (m *Model) scroll() {
+	if m.tab >= len(m.cursors) {
+		return
+	}
+	c := &m.cursors[m.tab]
+	fits := max(1, m.layout().tableRows)
+	c.top = max(c.index-fits+1, min(c.top, c.index))
+}

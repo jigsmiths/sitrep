@@ -22,10 +22,13 @@ const (
 	Review
 	Waiting
 	Draft
+	// Only ForReview gives the states below.
+	Merged
+	Closed
 )
 
 func (s State) String() string {
-	return [...]string{"REPLY", "FIX", "MERGE", "TEST", "REVIEW", "WAITING", "DRAFT"}[s]
+	return [...]string{"REPLY", "FIX", "MERGE", "TEST", "REVIEW", "WAITING", "DRAFT", "MERGED", "CLOSED"}[s]
 }
 
 type Subject int
@@ -132,6 +135,17 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		)
 	})
 	return rows
+}
+
+func ForReview(r source.Review) Row {
+	signals := reviewSignals(r)
+	switch r.Status {
+	case source.StatusMerged:
+		signals = []signal{{state: Merged, reason: "merged", url: r.URL}}
+	case source.StatusClosed:
+		signals = []signal{{state: Closed, reason: "closed", url: r.URL}}
+	}
+	return newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{})
 }
 
 func linksTo(t source.Ticket, url string) bool {

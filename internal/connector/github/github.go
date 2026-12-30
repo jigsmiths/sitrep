@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,24 +17,34 @@ import (
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
+// GitHub prices a query by the rows it may return, and review threads multiply them, so only the user's own pull requests get threads.
 const query = `
 query{
   viewer{login}
-  mine: search(query:"is:open is:pr author:@me archived:false", type:ISSUE, first:50){nodes{...pr}}
+  mine: search(query:"is:open is:pr author:@me archived:false", type:ISSUE, first:30){nodes{...withThreads}}
   review: search(query:"is:open is:pr user-review-requested:@me archived:false", type:ISSUE, first:50){nodes{...pr}}
 }
+fragment withThreads on PullRequest{
+  ...pr
+  reviewThreads(first:30){nodes{isResolved comments(last:1){nodes{author{login} body url}}}}
+}` + fragment
+
+const fragment = `
 fragment pr on PullRequest{
-  url number title isDraft reviewDecision mergeable
+  url number title state updatedAt isDraft reviewDecision mergeable
   repository{nameWithOwner}
   author{login __typename}
   commits(last:1){nodes{commit{statusCheckRollup{state}}}}
-  reviewThreads(first:50){nodes{isResolved comments(last:1){nodes{author{login} body url}}}}
 }`
+
+const searchLimit = 30
 
 type pullRequest struct {
 	URL            string
 	Number         int
 	Title          string
+	State          string
+	UpdatedAt      time.Time
 	IsDraft        bool
 	ReviewDecision string
 	Mergeable      string
@@ -102,6 +113,55 @@ func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
 	}, nil
 }
 
+// The queries travel as variables, so their text cannot change the request.
+func (c *Connector) Search(ctx context.Context, queries []string) ([]source.SearchResult, error) {
+	if len(queries) == 0 {
+		return nil, nil
+	}
+	var declared, searches strings.Builder
+	args := []string{"api", "graphql"}
+	for i, q := range queries {
+		name := fmt.Sprintf("q%d", i)
+		fmt.Fprintf(&declared, "$%s:String! ", name)
+		fmt.Fprintf(&searches, "  %s: search(query:$%s, type:ISSUE, first:%d){issueCount nodes{...pr}}\n", name, name, searchLimit)
+		args = append(args, "-f", name+"="+withDefaults(q))
+	}
+	args = append(args, "-f", "query=query("+declared.String()+"){\n"+searches.String()+"}"+fragment)
+
+	out, err := c.run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	var answer struct {
+		Data map[string]struct {
+			IssueCount int
+			Nodes      []pullRequest
+		}
+	}
+	if err := json.Unmarshal(out, &answer); err != nil {
+		return nil, fmt.Errorf("gh api gave an answer that cannot be read (%w): update gh and try again", err)
+	}
+	results := make([]source.SearchResult, len(queries))
+	for i := range queries {
+		found := answer.Data[fmt.Sprintf("q%d", i)]
+		results[i] = source.SearchResult{Reviews: reviews(found.Nodes, ""), Total: found.IssueCount}
+	}
+	return results, nil
+}
+
+// GitHub's search also finds issues, and gh-dash filters leave is:pr out.
+// Without a sort, GitHub orders by best match, so a full tab would not hold the newest.
+func withDefaults(q string) string {
+	words := strings.Fields(q)
+	if !slices.Contains(words, "is:pr") {
+		q = "is:pr " + q
+	}
+	if !slices.ContainsFunc(words, func(word string) bool { return strings.HasPrefix(word, "sort:") }) {
+		q += " sort:updated-desc"
+	}
+	return q
+}
+
 func reviews(pulls []pullRequest, viewer string) []source.Review {
 	var out []source.Review
 	for _, pr := range pulls {
@@ -118,6 +178,8 @@ func reviews(pulls []pullRequest, viewer string) []source.Review {
 			Author:      loginOrGhost(pr.Author.Login),
 			AuthorIsBot: pr.Author.Typename == "Bot",
 			Draft:       pr.IsDraft,
+			Status:      status(pr.State),
+			Updated:     pr.UpdatedAt,
 			Decision:    decision(pr.ReviewDecision),
 			Merge:       mergeable(pr.Mergeable),
 		}
@@ -151,6 +213,17 @@ func loginOrGhost(login string) string {
 		return "ghost"
 	}
 	return login
+}
+
+func status(state string) source.ReviewStatus {
+	switch state {
+	case "MERGED":
+		return source.StatusMerged
+	case "CLOSED":
+		return source.StatusClosed
+	default:
+		return source.StatusOpen
+	}
 }
 
 func decision(reviewDecision string) source.Decision {
