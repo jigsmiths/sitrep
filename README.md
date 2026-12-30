@@ -12,12 +12,13 @@ REVIEW   api#7   review requested by bob  Drop the legacy token table
 WAITING  T-15    waiting on review        Cache the dashboard queries
 ```
 
-Today sitrep prints this list with `--plain`. An interactive view comes later.
+`sitrep` opens this list in an interactive view with tabs, which stays open and refreshes itself.
+`sitrep --plain` prints the list once.
 
 ## Install
 
 ```sh
-brew install jigsmiths/tap/sitrep   # once a release exists
+brew install jigsmiths/tap/sitrep
 just install                        # from a checkout
 ```
 
@@ -26,10 +27,37 @@ A `github` connection needs the [GitHub CLI](https://cli.github.com) in `PATH`, 
 ## Use
 
 ```sh
+sitrep                              # open the interactive view
 sitrep --plain                      # fetch once, print the list and exit
-sitrep --plain --config PATH        # read another config file
+sitrep --config PATH                # read another config file, with or without --plain
 sitrep --version
 ```
+
+### The interactive view
+
+The view has one tab for each entry under `tabs` in the config. Each tab shows its number of rows, a `•` when
+a row in it changed since the refresh before, and a `!` when it could not load. The row under the cursor has a
+preview, at the side on a wide terminal and below the table on a narrow one.
+
+| Key | Action |
+| --- | --- |
+| `tab`, `→` and `shift+tab`, `←` | Next and previous tab. |
+| `j`, `↓` and `k`, `↑` | Move the cursor. `g` and `G` go to the first and the last row. |
+| `enter` | Open what needs you in the browser: the thread or comment to answer, or else the pull request or ticket. |
+| `p` | Open the row's pull request. |
+| `l` | Open the row's ticket. |
+| `/` | Filter the rows of every tab by text. `enter` keeps the filter and `esc` clears it. |
+| `r` | Refresh now. |
+| `P` | Show or hide the preview. |
+| `q` | Quit. |
+
+Every connection and tab refreshes together, every `refresh` of the config. The cursor stays on its row. A
+row that is new, or whose state or reasons changed, has a `•` until the cursor has left it.
+
+When a connection fails, its rows from the last refresh that worked stay on screen. The bottom of the view
+names the connection, the problem and the time of those rows, and the other connections keep refreshing.
+
+### The plain list
 
 The state column has colour when the output is a terminal.
 
@@ -47,6 +75,8 @@ sitrep reads `$XDG_CONFIG_HOME/sitrep/config.yml`, or `~/.config/sitrep/config.y
 Without a config file it acts as if you had one `github` connection named `github`.
 
 ```yaml
+refresh: 5m
+
 connections:
   - name: work-github
     type: github
@@ -55,7 +85,26 @@ connections:
     env_file: ~/.config/linear/env
     test_statuses: [QA]
     timeout: 10s
+
+tabs:
+  - title: Attention
+    type: attention
+  - title: Mine
+    type: mine
+  - title: Approved
+    type: reviews
+    connection: work-github
+    filters: is:open author:@me review:approved -is:draft
+  - title: Merged 2w
+    type: reviews
+    connection: work-github
+    filters: is:merged author:@me merged:>={{ nowModify "-2w" }}
 ```
+
+`refresh` is how often the interactive view fetches by itself. The default is `5m` and the shortest is `10s`.
+`r` in the view refreshes at once, whatever the interval.
+
+### Connections
 
 Every entry is one connection. You can have several of the same type, each with its own name.
 
@@ -73,6 +122,34 @@ Every entry is one connection. You can have several of the same type, each with 
 A wrong entry (an unknown type, no name, a name that is already used, a key that its type does not have, an
 `env_file` that cannot be read) is skipped with a problem report, and the other connections load. A config file that is not valid YAML stops sitrep
 with the line number.
+
+### Tabs
+
+Every entry under `tabs` is one tab of the interactive view, in that order. Without `tabs` the view has
+`Attention` and `Mine`.
+
+| Type | Shows | Needs |
+| --- | --- | --- |
+| `attention` | The list of `--plain`, from every connection. | |
+| `mine` | Your open pull requests, from every connection. | |
+| `reviews` | The pull requests that one connection finds for `filters`, at most 30, newest first. The tab's number is the count of all matches. | `connection` and `filters` |
+
+`filters` is in the search syntax of the connection's service. For `github` that is the
+[pull request search](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
+so you can paste the `filters` of a [gh-dash](https://github.com/dlvhdr/gh-dash) section.
+`{{ nowModify "-2w" }}` becomes the date that far from today. Its units are `h`, `d`, `w`, `mo` and `y`, and
+no other template works.
+
+A row in a `mine` or `reviews` tab has the same state and reasons as in `Attention`. A pull request that is
+not yours shows the state its author would see, and a merged or closed one shows `MERGED` or `CLOSED`.
+
+A wrong tab keeps its place and shows its problem, and the other tabs load.
+
+### GitHub's request limit
+
+GitHub allows 5,000 points of GraphQL requests an hour. A refresh costs about 11 points for the lists, and 1 or 2
+more for all `reviews` tabs together. The default `refresh` of `5m` uses about 160 points an hour, and a
+`refresh` of `30s` about 1,560. Other tools that use `gh` share the same limit.
 
 ## States
 
@@ -110,15 +187,18 @@ The code is split so that the rules know no service:
 
 | Package | Role |
 | --- | --- |
-| `internal/source` | The neutral types (`Review`, `Ticket`) and the two capabilities a connection can have: `ReviewSource` and `TicketSource`. |
+| `internal/source` | The neutral types (`Review`, `Ticket`) and the capabilities a connection can have: `ReviewSource`, `ReviewSearcher` and `TicketSource`. |
 | `internal/connector/github`, `internal/connector/linear` | One package for each service. It fetches and translates into the neutral types. |
 | `internal/connector` | Opens the configured connections and fetches from all of them at the same time. |
 | `internal/attention` | The rules: from reviews and tickets to sorted rows. |
 | `internal/plain` | Prints the rows as text. |
+| `internal/board` | Fetches once for the interactive view and sorts the result into the configured tabs. |
+| `internal/tui` | The interactive view. |
 | `internal/config` | Reads the config file. |
 
 To add a service, write a package that implements `source.ReviewSource`, `source.TicketSource` or both, and add
-one line for its type name to `openers` in `internal/connector/connector.go`.
+one line for its type name to `openers` in `internal/connector/connector.go`. A service whose connection also
+implements `source.ReviewSearcher` can fill `reviews` tabs.
 
 Releases follow [conventional commits](https://www.conventionalcommits.org/): after CI passes on `main`, the
 release workflow tags the next version and publishes the binaries and the Homebrew cask.

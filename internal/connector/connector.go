@@ -31,8 +31,9 @@ type Result struct {
 }
 
 var (
-	_ source.ReviewSource = (*github.Connector)(nil)
-	_ source.TicketSource = (*linear.Connector)(nil)
+	_ source.ReviewSource   = (*github.Connector)(nil)
+	_ source.ReviewSearcher = (*github.Connector)(nil)
+	_ source.TicketSource   = (*linear.Connector)(nil)
 )
 
 var openers = map[string]func(config.Connection) (any, error){
@@ -64,71 +65,108 @@ func OpenAll(configured []config.Connection) ([]Connection, []config.Problem) {
 	return connections, problems
 }
 
-type answer struct {
-	reviews source.ReviewSet
-	tickets source.TicketSet
-	failed  []string
+type Answer struct {
+	Connection string
+	Reviews    source.ReviewSet
+	Tickets    source.TicketSet
+	Failed     []string
+}
+
+func (a Answer) Healthy() bool { return len(a.Failed) == 0 }
+
+func FetchAll(ctx context.Context, connections []Connection) Result {
+	return Merge(FetchEach(ctx, connections))
 }
 
 // A slow or broken connection costs only its own data.
-func FetchAll(ctx context.Context, connections []Connection) Result {
-	answers := make([]answer, len(connections))
+func FetchEach(ctx context.Context, connections []Connection) []Answer {
+	answers := make([]Answer, len(connections))
 	var wg sync.WaitGroup
 	for i, c := range connections {
 		wg.Go(func() { answers[i] = fetch(ctx, c) })
 	}
 	wg.Wait()
+	return answers
+}
 
+func Merge(answers []Answer) Result {
 	var result Result
-	for i, a := range answers {
-		result.Reviews.Authored = append(result.Reviews.Authored, a.reviews.Authored...)
-		result.Reviews.Requested = append(result.Reviews.Requested, a.reviews.Requested...)
-		result.Tickets.Assigned = append(result.Tickets.Assigned, a.tickets.Assigned...)
-		result.Tickets.Notified = append(result.Tickets.Notified, a.tickets.Notified...)
-		for _, message := range a.failed {
-			result.Problems = append(result.Problems, config.Problem{Connection: connections[i].Name, Message: message})
+	for _, a := range answers {
+		result.Reviews.Authored = append(result.Reviews.Authored, a.Reviews.Authored...)
+		result.Reviews.Requested = append(result.Reviews.Requested, a.Reviews.Requested...)
+		result.Tickets.Assigned = append(result.Tickets.Assigned, a.Tickets.Assigned...)
+		result.Tickets.Notified = append(result.Tickets.Notified, a.Tickets.Notified...)
+		for _, message := range a.Failed {
+			result.Problems = append(result.Problems, config.Problem{Connection: a.Connection, Message: message})
 		}
-		if len(a.failed) == 0 {
+		if a.Healthy() {
 			result.Healthy++
 		}
 	}
 	return result
 }
 
-func fetch(ctx context.Context, c Connection) answer {
+func fetch(ctx context.Context, c Connection) Answer {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 
+	a := Answer{Connection: c.Name}
 	reviewSource, hasReviews := c.Source.(source.ReviewSource)
 	ticketSource, hasTickets := c.Source.(source.TicketSource)
 	if !hasReviews && !hasTickets {
-		return answer{failed: []string{"this connection provides neither reviews nor tickets"}}
+		a.Failed = []string{"this connection provides neither reviews nor tickets"}
+		return a
 	}
 
-	var a answer
 	var reviewsErr, ticketsErr error
 	var wg sync.WaitGroup
 	if hasReviews {
-		wg.Go(func() { a.reviews, reviewsErr = ask(ctx, reviewSource.Reviews) })
+		wg.Go(func() { a.Reviews, reviewsErr = ask(ctx, reviewSource.Reviews) })
 	}
 	if hasTickets {
-		wg.Go(func() { a.tickets, ticketsErr = ask(ctx, ticketSource.Tickets) })
+		wg.Go(func() { a.Tickets, ticketsErr = ask(ctx, ticketSource.Tickets) })
 	}
 	wg.Wait()
 
 	switch {
 	case reviewsErr == nil && ticketsErr == nil:
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		a.failed = []string{fmt.Sprintf(
-			"timed out after %s: check the network, or raise timeout for this connection in the config", c.Timeout)}
+		a.Failed = []string{timedOut(c)}
 	default:
 		for _, err := range []error{reviewsErr, ticketsErr} {
 			if err != nil {
-				a.failed = append(a.failed, oneLine(err))
+				a.Failed = append(a.Failed, oneLine(err))
 			}
 		}
 	}
 	return a
+}
+
+func Search(ctx context.Context, c Connection, queries []string) ([]source.SearchResult, error) {
+	searcher, canSearch := c.Source.(source.ReviewSearcher)
+	if !canSearch {
+		return nil, errors.New("this connection cannot search reviews: use a connection of a code review service")
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+
+	results, err := ask(ctx, func(ctx context.Context) ([]source.SearchResult, error) {
+		return searcher.Search(ctx, queries)
+	})
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return nil, errors.New(timedOut(c))
+	case err != nil:
+		return nil, errors.New(oneLine(err))
+	case len(results) != len(queries):
+		return nil, fmt.Errorf("the connector gave %d results for %d searches: this is a bug in sitrep, please report it",
+			len(results), len(queries))
+	}
+	return results, nil
+}
+
+func timedOut(c Connection) string {
+	return fmt.Sprintf("timed out after %s: check the network, or raise timeout for this connection in the config", c.Timeout)
 }
 
 // A source that ignores its context or panics must not hold up the others.

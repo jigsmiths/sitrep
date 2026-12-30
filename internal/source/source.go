@@ -1,10 +1,23 @@
 // Package source holds the neutral types that every connector translates its service's data into.
 package source
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type ReviewSource interface {
 	Reviews(ctx context.Context) (ReviewSet, error)
+}
+
+// Each query is in the service's own search syntax. The results are in the order of the queries.
+type ReviewSearcher interface {
+	Search(ctx context.Context, queries []string) ([]SearchResult, error)
+}
+
+type SearchResult struct {
+	Reviews []Review // without Threads
+	Total   int      // matches in the service, which can be more than the reviews returned
 }
 
 type TicketSource interface {
@@ -31,11 +44,21 @@ type Review struct {
 	Author      string
 	AuthorIsBot bool
 	Draft       bool
+	Status      ReviewStatus
+	Updated     time.Time
 	Decision    Decision
 	Checks      Checks
 	Merge       Merge
 	Threads     []Thread
 }
+
+type ReviewStatus int
+
+const (
+	StatusOpen ReviewStatus = iota
+	StatusMerged
+	StatusClosed
+)
 
 type Thread struct {
 	Resolved bool

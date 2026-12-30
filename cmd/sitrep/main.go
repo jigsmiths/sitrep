@@ -10,11 +10,16 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/jigsmiths/sitrep/internal/attention"
+	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
 	"github.com/jigsmiths/sitrep/internal/connector"
 	"github.com/jigsmiths/sitrep/internal/plain"
+	"github.com/jigsmiths/sitrep/internal/tui"
 )
 
 var version = "dev"
@@ -22,13 +27,12 @@ var version = "dev"
 const usage = `sitrep lists what needs your attention across code reviews and tickets.
 
 Usage:
+  sitrep [--config PATH]           open the interactive view
   sitrep --plain [--config PATH]   fetch once, print the list and exit
   sitrep --version                 print the version
 
 Options:
   --config PATH   read this file instead of $XDG_CONFIG_HOME/sitrep/config.yml
-
-The interactive view does not exist yet, so sitrep needs --plain.
 `
 
 const (
@@ -37,26 +41,48 @@ const (
 	exitUsage  = 2
 )
 
+type screenKind int
+
+const (
+	notATerminal screenKind = iota
+	terminal
+)
+
 type app struct {
 	stdout io.Writer
 	stderr io.Writer
 	paint  plain.Paint
+	screen screenKind
 	open   func([]config.Connection) ([]connector.Connection, []config.Problem)
+	view   func(context.Context, tui.Model) error
 }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	a := app{stdout: os.Stdout, stderr: os.Stderr, paint: paintFor(os.Stdout), open: connector.OpenAll}
+	a := app{stdout: os.Stdout, stderr: os.Stderr, paint: plain.Mono, open: connector.OpenAll, view: runView}
+	if isTerminal(os.Stdout) {
+		a.paint = plain.Color
+		if isTerminal(os.Stdin) {
+			a.screen = terminal
+		}
+	}
 	code := a.run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
-func paintFor(out *os.File) plain.Paint {
-	if info, err := out.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-		return plain.Color
+func isTerminal(file *os.File) bool {
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func runView(ctx context.Context, model tui.Model) error {
+	_, err := tea.NewProgram(model, tea.WithContext(ctx)).Run()
+	if ctx.Err() != nil {
+		// An interrupt from outside ends the view like q does.
+		return nil
 	}
-	return plain.Mono
+	return err
 }
 
 func (a app) run(ctx context.Context, args []string) int {
@@ -84,8 +110,8 @@ func (a app) run(ctx context.Context, args []string) int {
 	case *showVersion:
 		write(a.stdout, "sitrep "+version+"\n")
 		return exitOK
-	case !*plainList:
-		write(a.stderr, usage)
+	case !*plainList && a.screen != terminal:
+		write(a.stderr, "sitrep: the interactive view needs a terminal: use --plain to print the list\n")
 		return exitUsage
 	}
 
@@ -107,7 +133,32 @@ func (a app) run(ctx context.Context, args []string) int {
 		write(a.stderr, fmt.Sprintf("sitrep: no connections in %s: add at least one under connections\n", configPath))
 		return exitFailed
 	}
-	return a.plain(ctx, cfg, problems)
+	if *plainList {
+		return a.plain(ctx, cfg, problems)
+	}
+	return a.interactive(ctx, cfg, problems)
+}
+
+func (a app) interactive(ctx context.Context, cfg config.Config, problems []config.Problem) int {
+	connections, unopened := a.open(cfg.Connections)
+	tabs := board.Board{Connections: connections, Tabs: cfg.Tabs, Now: time.Now}
+	titles := make([]string, len(cfg.Tabs))
+	for i, tab := range cfg.Tabs {
+		titles[i] = tab.Title
+	}
+	model := tui.New(ctx, tui.Options{
+		Load:     tabs.Load,
+		Open:     tui.OpenURL,
+		Now:      time.Now,
+		Refresh:  cfg.Refresh,
+		Titles:   titles,
+		Problems: slices.Concat(problems, unopened),
+	})
+	if err := a.view(ctx, model); err != nil {
+		write(a.stderr, fmt.Sprintf("sitrep: the view stopped: %v\n", err))
+		return exitFailed
+	}
+	return exitOK
 }
 
 func (a app) plain(ctx context.Context, cfg config.Config, problems []config.Problem) int {

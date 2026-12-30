@@ -15,6 +15,7 @@ import (
 	"github.com/jigsmiths/sitrep/internal/connector"
 	"github.com/jigsmiths/sitrep/internal/plain"
 	"github.com/jigsmiths/sitrep/internal/source"
+	"github.com/jigsmiths/sitrep/internal/tui"
 )
 
 type fakeReviews struct {
@@ -39,10 +40,12 @@ func approvedReview() fakeReviews {
 }
 
 type outcome struct {
-	stdout     string
-	stderr     string
-	code       int
-	configured []config.Connection
+	stdout      string
+	stderr      string
+	code        int
+	configured  []config.Connection
+	viewStarted bool
+	model       tui.Model
 }
 
 // run starts the app with a fake that opens the given sources by connection name.
@@ -54,6 +57,11 @@ func run(t *testing.T, sources map[string]any, args ...string) outcome {
 		stdout: &stdout,
 		stderr: &stderr,
 		paint:  plain.Mono,
+		screen: terminal,
+		view: func(_ context.Context, model tui.Model) error {
+			out.viewStarted, out.model = true, model
+			return nil
+		},
 		open: func(configured []config.Connection) ([]connector.Connection, []config.Problem) {
 			out.configured = configured
 			var connections []connector.Connection
@@ -91,7 +99,7 @@ func connectionNames(connections []config.Connection) []string {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"--nope"}, {"--plain", "extra"}, {"--config", "somewhere.yml"}} {
+	for _, args := range [][]string{{"--nope"}, {"--plain", "extra"}, {"extra"}} {
 		got := run(t, nil, args...)
 		if got.code != exitUsage {
 			t.Errorf("sitrep %q: exit code %d, want %d", args, got.code, exitUsage)

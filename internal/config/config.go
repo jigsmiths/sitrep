@@ -1,9 +1,11 @@
-// Package config reads the list of connections from the user's config file.
+// Package config reads the user's config file.
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,13 +16,43 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const DefaultTimeout = 10 * time.Second
+const (
+	DefaultTimeout = 10 * time.Second
+	DefaultRefresh = 5 * time.Minute
+	// A shorter refresh can use up a service's hourly request limit.
+	MinRefresh = 10 * time.Second
+)
 
 // Any other key of an entry is a setting of its type.
 var commonKeys = []string{"name", "type", "timeout"}
 
 type Config struct {
 	Connections []Connection
+	Refresh     time.Duration
+	Tabs        []Tab
+}
+
+type TabKind int
+
+const (
+	TabInvalid TabKind = iota // Problem says why
+	TabAttention
+	TabMine    // the user's own open reviews, from every connection
+	TabReviews // one connection's answer to Filters
+)
+
+var tabKinds = map[string]TabKind{"attention": TabAttention, "mine": TabMine, "reviews": TabReviews}
+
+type Tab struct {
+	Title      string
+	Kind       TabKind
+	Connection string
+	Filters    string // in the connection's own search syntax
+	Problem    string
+}
+
+func defaultTabs() []Tab {
+	return []Tab{{Title: "Attention", Kind: TabAttention}, {Title: "Mine", Kind: TabMine}}
 }
 
 type Connection struct {
@@ -42,7 +74,11 @@ func (p Problem) String() string {
 }
 
 func Default() Config {
-	return Config{Connections: []Connection{{Name: "github", Type: "github", Timeout: DefaultTimeout}}}
+	return Config{
+		Connections: []Connection{{Name: "github", Type: "github", Timeout: DefaultTimeout}},
+		Refresh:     DefaultRefresh,
+		Tabs:        defaultTabs(),
+	}
 }
 
 func DefaultPath() (string, error) {
@@ -65,13 +101,34 @@ func Load(path string) (Config, []Problem, error) {
 	// Keys that this struct does not name are ignored, so a config written for a later version still loads.
 	var file struct {
 		Connections []yaml.Node `yaml:"connections"`
+		Refresh     yaml.Node   `yaml:"refresh"`
+		Tabs        []yaml.Node `yaml:"tabs"`
 	}
 	if err := yaml.Unmarshal(data, &file); err != nil {
 		return Config{}, nil, fmt.Errorf("cannot parse %s: %s", path, oneLine(err))
 	}
 
-	var cfg Config
+	cfg := Config{Refresh: DefaultRefresh, Tabs: defaultTabs()}
 	var problems []Problem
+	if !file.Refresh.IsZero() {
+		refresh, err := time.ParseDuration(file.Refresh.Value)
+		if err != nil || refresh < MinRefresh {
+			// A whole minute prints as 5m0s.
+			usual := strings.TrimSuffix(DefaultRefresh.String(), "0s")
+			message := fmt.Sprintf("%q is not a duration of %s or more, so sitrep refreshes every %s: write it like 2m",
+				file.Refresh.Value, MinRefresh, usual)
+			problems = append(problems, Problem{"refresh", message})
+		} else {
+			cfg.Refresh = refresh
+		}
+	}
+	if len(file.Tabs) > 0 {
+		cfg.Tabs = nil
+	}
+	for i, node := range file.Tabs {
+		cfg.Tabs = append(cfg.Tabs, readTab(node, fmt.Sprintf("tab %d", i+1)))
+	}
+
 	used := map[string]bool{}
 	for i, node := range file.Connections {
 		position := fmt.Sprintf("connection %d", i+1)
@@ -103,6 +160,39 @@ func Load(path string) (Config, []Problem, error) {
 		}
 	}
 	return cfg, problems, nil
+}
+
+// A wrong tab stays in its place with a Problem, so the other tabs keep their order.
+func readTab(node yaml.Node, position string) Tab {
+	var entry struct {
+		Title      string `yaml:"title"`
+		Type       string `yaml:"type"`
+		Connection string `yaml:"connection"`
+		Filters    string `yaml:"filters"`
+	}
+	if err := node.Decode(&entry); err != nil {
+		return Tab{Title: position, Problem: "the entry is not a tab: give it a title and a type"}
+	}
+	tab := Tab{
+		Title:      cmp.Or(entry.Title, position),
+		Kind:       tabKinds[entry.Type],
+		Connection: entry.Connection,
+		Filters:    strings.TrimSpace(entry.Filters),
+	}
+	switch {
+	case tab.Kind == TabInvalid:
+		types := strings.Join(slices.Sorted(maps.Keys(tabKinds)), ", ")
+		tab.Problem = fmt.Sprintf("unknown type %q: use one of %s", entry.Type, types)
+	case tab.Kind != TabReviews:
+	case tab.Connection == "":
+		tab.Problem = "a reviews tab needs a connection: add connection: with the name of one"
+	case tab.Filters == "":
+		tab.Problem = "a reviews tab needs filters: add filters: with a search such as is:open author:@me"
+	}
+	if tab.Problem != "" {
+		tab.Kind = TabInvalid
+	}
+	return tab
 }
 
 func readConnection(name string, keys map[string]yaml.Node, entry yaml.Node) (Connection, error) {
