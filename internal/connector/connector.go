@@ -127,6 +127,7 @@ func fetch(ctx context.Context, c Connection) Answer {
 		wg.Go(func() { a.Tickets, ticketsErr = ask(ctx, ticketSource.Tickets) })
 	}
 	wg.Wait()
+	a.Reviews.Authored, a.Reviews.Requested = withConnection(c, a.Reviews.Authored), withConnection(c, a.Reviews.Requested)
 
 	switch {
 	case reviewsErr == nil && ticketsErr == nil:
@@ -147,22 +148,68 @@ func Search(ctx context.Context, c Connection, queries []string) ([]source.Searc
 	if !canSearch {
 		return nil, errors.New("this connection cannot search reviews: use a connection of a code review service")
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
-
-	results, err := ask(ctx, func(ctx context.Context) ([]source.SearchResult, error) {
+	results, err := within(ctx, c, func(ctx context.Context) ([]source.SearchResult, error) {
 		return searcher.Search(ctx, queries)
 	})
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, errors.New(timedOut(c))
 	case err != nil:
-		return nil, errors.New(oneLine(err))
+		return nil, err
 	case len(results) != len(queries):
 		return nil, fmt.Errorf("the connector gave %d results for %d searches: this is a bug in sitrep, please report it",
 			len(results), len(queries))
 	}
+	for i := range results {
+		results[i].Reviews = withConnection(c, results[i].Reviews)
+	}
 	return results, nil
+}
+
+func Threads(ctx context.Context, c Connection, r source.Review) ([]source.Discussion, error) {
+	reader, able := c.Source.(source.ThreadReader)
+	if !able {
+		return nil, errors.New("this connection cannot show review threads")
+	}
+	return within(ctx, c, func(ctx context.Context) ([]source.Discussion, error) { return reader.UnresolvedThreads(ctx, r) })
+}
+
+func Diff(ctx context.Context, c Connection, r source.Review) (string, error) {
+	differ, able := c.Source.(source.Differ)
+	if !able {
+		return "", errors.New("this connection cannot show a diff")
+	}
+	return within(ctx, c, func(ctx context.Context) (string, error) { return differ.Diff(ctx, r) })
+}
+
+func EnableAutoMerge(ctx context.Context, c Connection, r source.Review) error {
+	merger, able := c.Source.(source.AutoMerger)
+	if !able {
+		return errors.New("this connection cannot enable auto-merge")
+	}
+	_, err := within(ctx, c, func(ctx context.Context) (struct{}, error) { return struct{}{}, merger.EnableAutoMerge(ctx, r) })
+	return err
+}
+
+func within[T any](ctx context.Context, c Connection, call func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+
+	value, err := ask(ctx, call)
+	var none T
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return none, errors.New(timedOut(c))
+	case err != nil:
+		return none, errors.New(oneLine(err))
+	}
+	return value, nil
+}
+
+func withConnection(c Connection, reviews []source.Review) []source.Review {
+	named := slices.Clone(reviews)
+	for i := range named {
+		named[i].Connection = c.Name
+	}
+	return named
 }
 
 func timedOut(c Connection) string {

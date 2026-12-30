@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,18 +78,108 @@ type pullRequest struct {
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
 type Connector struct {
-	run Runner
+	run         Runner
+	mergeMethod string
 }
 
+var mergeMethods = []string{"merge", "squash", "rebase"}
+
 func Open(c config.Connection) (*Connector, error) {
-	if err := c.Decode(&struct{}{}); err != nil {
+	var options struct {
+		MergeMethod string `yaml:"merge_method"`
+	}
+	if err := c.Decode(&options); err != nil {
 		return nil, err
 	}
-	return New(runGH), nil
+	connector := New(runGH)
+	if options.MergeMethod != "" {
+		if !slices.Contains(mergeMethods, options.MergeMethod) {
+			return nil, fmt.Errorf("unknown merge_method %q: use one of %s", options.MergeMethod, strings.Join(mergeMethods, ", "))
+		}
+		connector.mergeMethod = options.MergeMethod
+	}
+	return connector, nil
 }
 
 func New(run Runner) *Connector {
-	return &Connector{run: run}
+	return &Connector{run: run, mergeMethod: mergeMethods[0]}
+}
+
+const threadsQuery = `
+query($o:String!,$r:String!,$n:Int!){
+  viewer{login}
+  repository(owner:$o,name:$r){pullRequest(number:$n){
+    reviewThreads(first:100){nodes{isResolved path line comments(first:50){nodes{author{login} body url}}}}
+  }}
+}`
+
+func (c *Connector) UnresolvedThreads(ctx context.Context, r source.Review) ([]source.Discussion, error) {
+	owner, name, found := strings.Cut(r.Repo, "/")
+	if !found {
+		return nil, fmt.Errorf("repository %q has no owner: this is a bug in sitrep, please report it", r.Repo)
+	}
+	// -F sends the number as a number, which the query's Int needs.
+	out, err := c.run(ctx, "api", "graphql", "-f", "o="+owner, "-f", "r="+name, "-F", fmt.Sprintf("n=%d", r.Number), "-f", "query="+threadsQuery)
+	if err != nil {
+		return nil, err
+	}
+	var answer struct {
+		Data struct {
+			Viewer     struct{ Login string }
+			Repository struct {
+				PullRequest struct {
+					ReviewThreads struct {
+						Nodes []struct {
+							IsResolved bool
+							Path       string
+							Line       json.Number
+							Comments   struct {
+								Nodes []struct {
+									Author struct{ Login string }
+									Body   string
+									URL    string
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &answer); err != nil {
+		return nil, fmt.Errorf("gh api gave an answer that cannot be read (%w): update gh and try again", err)
+	}
+	var discussions []source.Discussion
+	for _, thread := range answer.Data.Repository.PullRequest.ReviewThreads.Nodes {
+		if thread.IsResolved || len(thread.Comments.Nodes) == 0 {
+			continue
+		}
+		discussion := source.Discussion{Location: thread.Path}
+		// GitHub sends no line for a thread on code that has changed since.
+		if thread.Line != "" {
+			discussion.Location += ":" + thread.Line.String()
+		}
+		for _, comment := range thread.Comments.Nodes {
+			discussion.Comments = append(discussion.Comments, source.Comment{
+				Author: loginOrGhost(comment.Author.Login),
+				Body:   comment.Body,
+				URL:    comment.URL,
+				Mine:   comment.Author.Login == answer.Data.Viewer.Login,
+			})
+		}
+		discussions = append(discussions, discussion)
+	}
+	return discussions, nil
+}
+
+func (c *Connector) Diff(ctx context.Context, r source.Review) (string, error) {
+	out, err := c.run(ctx, "pr", "diff", strconv.Itoa(r.Number), "--repo", r.Repo, "--color", "never")
+	return string(out), refused("diff", err)
+}
+
+func (c *Connector) EnableAutoMerge(ctx context.Context, r source.Review) error {
+	_, err := c.run(ctx, "pr", "merge", strconv.Itoa(r.Number), "--repo", r.Repo, "--auto", "--"+c.mergeMethod)
+	return refused("merge", err)
 }
 
 func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
@@ -290,6 +381,21 @@ func runGH(ctx context.Context, args ...string) ([]byte, error) {
 		if detail == "" {
 			detail = err.Error()
 		}
-		return nil, fmt.Errorf("gh api failed (%s): run gh auth status to check the login", detail)
+		return nil, commandFailed{detail}
 	}
+}
+
+type commandFailed struct{ detail string }
+
+func (e commandFailed) Error() string {
+	return fmt.Sprintf("gh api failed (%s): run gh auth status to check the login", e.detail)
+}
+
+// refused rewords a failed gh pr command, which is about that one pull request and not the login.
+func refused(action string, err error) error {
+	var failed commandFailed
+	if errors.As(err, &failed) {
+		return fmt.Errorf("gh pr %s failed (%s)", action, failed.detail)
+	}
+	return err
 }

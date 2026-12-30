@@ -46,6 +46,9 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 | `enter` | Open what needs you in the browser: the thread or comment to answer, or else the pull request or ticket. |
 | `p` | Open the row's pull request. |
 | `l` | Open the row's ticket. |
+| `t` | Show the unresolved review threads of the row's pull request. Those where someone else spoke last come first. |
+| `d` | Show the diff of the row's pull request. |
+| `M` | Enable auto-merge for the row's pull request. sitrep asks first, and only `y` enables it. |
 | `/` | Filter the rows of every tab by text. `enter` keeps the filter and `esc` clears it. |
 | `r` | Refresh now. |
 | `P` | Show or hide the preview. |
@@ -53,6 +56,13 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 
 Every connection and tab refreshes together, every `refresh` of the config. The cursor stays on its row. A
 row that is new, or whose state or reasons changed, has a `•` until the cursor has left it.
+
+Threads and the diff fill the screen. `j` and `k` scroll by a line, `space` by a page, `g` and `G` go to the
+start and the end, and `esc` goes back to the table. sitrep fetches them when you press the key, so they add
+nothing to a refresh.
+
+Auto-merge is the only thing sitrep changes in a service. The service merges the pull request once its own
+conditions are met, with the `merge_method` of the connection.
 
 When a connection fails, its rows from the last refresh that worked stay on screen. The bottom of the view
 names the connection, the problem and the time of those rows, and the other connections keep refreshing.
@@ -113,6 +123,7 @@ Every entry is one connection. You can have several of the same type, each with 
 | `name` | every type | The name in problem reports. It must be unique. |
 | `type` | every type | `github` or `linear`. |
 | `timeout` | every type | How long to wait for this connection. The default is `10s`. |
+| `merge_method` | `github` | How auto-merge merges: `merge`, `squash` or `rebase`. The default is `merge`. |
 | `env_file` | `linear` | A shell env file with a line such as `LINEAR_API_KEY=...` or `export LINEAR_API_KEY="..."`. |
 | `test_statuses` | `linear` | The status names that mean a ticket waits for you to test it. The default is none. |
 
@@ -187,7 +198,7 @@ The code is split so that the rules know no service:
 
 | Package | Role |
 | --- | --- |
-| `internal/source` | The neutral types (`Review`, `Ticket`) and the capabilities a connection can have: `ReviewSource`, `ReviewSearcher` and `TicketSource`. |
+| `internal/source` | The neutral types (`Review`, `Ticket`) and the capabilities a connection can have: `ReviewSource`, `ReviewSearcher`, `ThreadReader`, `Differ`, `AutoMerger` and `TicketSource`. |
 | `internal/connector/github`, `internal/connector/linear` | One package for each service. It fetches and translates into the neutral types. |
 | `internal/connector` | Opens the configured connections and fetches from all of them at the same time. |
 | `internal/attention` | The rules: from reviews and tickets to sorted rows. |
@@ -198,7 +209,8 @@ The code is split so that the rules know no service:
 
 To add a service, write a package that implements `source.ReviewSource`, `source.TicketSource` or both, and add
 one line for its type name to `openers` in `internal/connector/connector.go`. A service whose connection also
-implements `source.ReviewSearcher` can fill `reviews` tabs.
+implements `source.ReviewSearcher` can fill `reviews` tabs. `source.ThreadReader`, `source.Differ` and
+`source.AutoMerger` are what the `t`, `d` and `M` keys need. A key whose capability the connection lacks says so.
 
 Releases follow [conventional commits](https://www.conventionalcommits.org/): after CI passes on `main`, the
 release workflow tags the next version and publishes the binaries and the Homebrew cask.

@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,11 +14,17 @@ import (
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
+	"github.com/jigsmiths/sitrep/internal/source"
 )
 
 type Options struct {
-	Load     func(ctx context.Context, previous board.Snapshot) board.Snapshot
-	Open     func(url string) error
+	Load func(ctx context.Context, previous board.Snapshot) board.Snapshot
+	Open func(url string) error
+
+	Threads         func(ctx context.Context, r source.Review) ([]source.Discussion, error)
+	Diff            func(ctx context.Context, r source.Review) (string, error)
+	EnableAutoMerge func(ctx context.Context, r source.Review) error
+
 	Now      func() time.Time
 	Refresh  time.Duration
 	Titles   []string         // shown before the first snapshot
@@ -32,12 +39,24 @@ const (
 	refreshing
 )
 
+type mode int
+
+const (
+	browsing mode = iota
+	reading
+	confirmingAutoMerge
+)
+
 type Model struct {
 	ctx     context.Context
 	options Options
 	styles  styles
 	width   int
 	height  int
+
+	mode    mode
+	reader  reader
+	toMerge source.Review // only while mode is confirmingAutoMerge
 
 	snapshot board.Snapshot
 	phase    phase
@@ -84,6 +103,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.scroll()
+		m.wrapReader()
 	case tea.BackgroundColorMsg:
 		m.styles = newStyles(msg.IsDark())
 	case tickMsg:
@@ -98,6 +118,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.notice = "Cannot open the link: " + msg.err.Error()
 		}
+	case threadsMsg:
+		switch {
+		case msg.err != nil:
+			m.notice = fmt.Sprintf("Cannot show the threads of %s: %v", msg.key, msg.err)
+		case len(msg.discussions) == 0:
+			m.notice = msg.key + " has no unresolved threads"
+		default:
+			m.notice = ""
+			m.openReader(threadsTitle(msg.key, msg.discussions), threadLines(msg.discussions))
+		}
+	case diffMsg:
+		switch {
+		case msg.err != nil:
+			m.notice = fmt.Sprintf("Cannot show the diff of %s: %v", msg.key, msg.err)
+		case strings.TrimSpace(msg.diff) == "":
+			m.notice = msg.key + " has an empty diff"
+		default:
+			m.notice = ""
+			m.openReader(msg.key+" · diff", diffLines(msg.diff))
+		}
+	case autoMergeMsg:
+		if msg.err != nil {
+			m.notice = fmt.Sprintf("Cannot enable auto-merge for %s: %v", msg.key, msg.err)
+			return m, nil
+		}
+		m.notice = "Auto-merge is enabled for " + msg.key
+		if m.phase == idle {
+			m.phase = refreshing
+			return m, m.load()
+		}
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	}
@@ -110,6 +160,17 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case name == "ctrl+c":
 		return m, tea.Quit
+	case m.mode == reading:
+		m.onReaderKey(name)
+		return m, nil
+	case m.mode == confirmingAutoMerge:
+		m.mode = browsing
+		if name != "y" {
+			m.notice = "Auto-merge is not enabled for " + m.toMerge.Key
+			return m, nil
+		}
+		m.notice = "Enabling auto-merge for " + m.toMerge.Key + "…"
+		return m, m.enableAutoMerge(m.toMerge)
 	case m.typingFilter:
 		m.onFilterKey(name, tea.Key(msg).Text)
 		return m, nil
@@ -156,6 +217,35 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if onRow {
 			return m.follow(row, row.Ticket.URL, "ticket")
 		}
+	case "t", "d", "M":
+		if onRow {
+			return m.act(name, row)
+		}
+	}
+	return m, nil
+}
+
+func (m Model) act(key string, row attention.Row) (tea.Model, tea.Cmd) {
+	review := row.Review
+	if !row.HasReview() {
+		m.notice = "This row has no review"
+		return m, nil
+	}
+	switch key {
+	case "t":
+		m.notice = "Loading the threads of " + review.Key + "…"
+		return m, m.threads(review)
+	case "d":
+		m.notice = "Loading the diff of " + review.Key + "…"
+		return m, m.diff(review)
+	}
+	switch review.Status {
+	case source.StatusMerged:
+		m.notice = review.Key + " is merged"
+	case source.StatusClosed:
+		m.notice = review.Key + " is closed"
+	default:
+		m.mode, m.toMerge = confirmingAutoMerge, review
 	}
 	return m, nil
 }

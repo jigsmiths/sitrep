@@ -23,6 +23,7 @@ type code struct {
 	found   []source.SearchResult
 	err     error
 	queries [][]string
+	actions []string
 }
 
 func (c *code) Reviews(context.Context) (source.ReviewSet, error) {

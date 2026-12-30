@@ -40,7 +40,7 @@ const (
 	tableWidthForReasons = 80
 )
 
-const help = "↑↓ move · tab switch · enter open · p review · l ticket · / filter · r refresh · P preview · q quit"
+const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · / filter · r refresh · P preview · q quit"
 
 type layout struct {
 	footer        []string
@@ -82,6 +82,9 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
+	}
+	if m.mode == reading {
+		return m.renderReader()
 	}
 	l := m.layout()
 	rule := m.styles.faint.Render(strings.Repeat("─", m.width))
@@ -293,7 +296,10 @@ func (m Model) footer() []string {
 	}
 
 	left, status := m.styles.faint.Render(help), m.status()
-	if m.typingFilter {
+	switch {
+	case m.mode == confirmingAutoMerge:
+		left = m.styles.mark.Render("Enable auto-merge for " + m.toMerge.Key + "? y enables it, any other key cancels")
+	case m.typingFilter:
 		left = "/ " + m.filter + "█" + m.styles.faint.Render("   enter keep · esc clear")
 	}
 	room := m.width - lipgloss.Width(status) - len(gap)
