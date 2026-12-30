@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/jigsmiths/sitrep/internal/board"
+	"github.com/jigsmiths/sitrep/internal/source"
 )
 
 type tickMsg struct{}
@@ -28,6 +29,41 @@ func (m Model) load() tea.Cmd {
 		previous = board.Snapshot{}
 	}
 	return func() tea.Msg { return snapshotMsg{m.options.Load(m.ctx, previous)} }
+}
+
+type threadsMsg struct {
+	key         string
+	discussions []source.Discussion
+	err         error
+}
+
+type diffMsg struct {
+	key  string
+	diff string
+	err  error
+}
+
+type autoMergeMsg struct {
+	key string
+	err error
+}
+
+func (m Model) threads(r source.Review) tea.Cmd {
+	return func() tea.Msg {
+		discussions, err := m.options.Threads(m.ctx, r)
+		return threadsMsg{r.Key, discussions, err}
+	}
+}
+
+func (m Model) diff(r source.Review) tea.Cmd {
+	return func() tea.Msg {
+		diff, err := m.options.Diff(m.ctx, r)
+		return diffMsg{r.Key, diff, err}
+	}
+}
+
+func (m Model) enableAutoMerge(r source.Review) tea.Cmd {
+	return func() tea.Msg { return autoMergeMsg{r.Key, m.options.EnableAutoMerge(m.ctx, r)} }
 }
 
 func (m Model) open(url string) tea.Cmd {

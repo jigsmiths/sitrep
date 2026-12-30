@@ -27,6 +27,11 @@ type harness struct {
 	opened  []string
 	openErr error
 	quit    bool
+
+	discussions []source.Discussion
+	diff        string
+	actionErr   error
+	asked       []string
 }
 
 func newHarness(t *testing.T, problems []config.Problem, snapshots ...board.Snapshot) *harness {
@@ -48,6 +53,18 @@ func newHarness(t *testing.T, problems []config.Problem, snapshots ...board.Snap
 		Open: func(url string) error {
 			h.opened = append(h.opened, url)
 			return h.openErr
+		},
+		Threads: func(_ context.Context, r source.Review) ([]source.Discussion, error) {
+			h.asked = append(h.asked, "threads "+r.Key)
+			return h.discussions, h.actionErr
+		},
+		Diff: func(_ context.Context, r source.Review) (string, error) {
+			h.asked = append(h.asked, "diff "+r.Key)
+			return h.diff, h.actionErr
+		},
+		EnableAutoMerge: func(_ context.Context, r source.Review) error {
+			h.asked = append(h.asked, "merge "+r.Key)
+			return h.actionErr
 		},
 		Now:      func() time.Time { return clock },
 		Refresh:  time.Millisecond,
@@ -126,10 +143,14 @@ func key(name string) tea.KeyPressMsg {
 
 func reviewRow(state attention.State, key, title string, reasons ...string) attention.Row {
 	url := "https://code.example.test/acme/" + key
+	status := source.StatusOpen
+	if state == attention.Merged {
+		status = source.StatusMerged
+	}
 	return attention.Row{
 		State: state, Key: key, Title: title, Reasons: reasons, OpenURL: url + "#thread",
 		Subject: attention.SubjectReview,
-		Review:  source.Review{URL: url, Key: key, Title: title, Updated: clock.Add(-49 * time.Hour)},
+		Review:  source.Review{URL: url, Key: key, Title: title, Status: status, Updated: clock.Add(-49 * time.Hour)},
 		Preview: key + "  " + title + "\nreview: approved  CI: passing  merge: clean\n" + url,
 	}
 }

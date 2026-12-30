@@ -15,6 +15,23 @@ type ReviewSearcher interface {
 	Search(ctx context.Context, queries []string) ([]SearchResult, error)
 }
 
+type ThreadReader interface {
+	UnresolvedThreads(ctx context.Context, r Review) ([]Discussion, error)
+}
+
+type Differ interface {
+	Diff(ctx context.Context, r Review) (string, error)
+}
+
+type AutoMerger interface {
+	EnableAutoMerge(ctx context.Context, r Review) error
+}
+
+type Discussion struct {
+	Location string
+	Comments []Comment // oldest first
+}
+
 type SearchResult struct {
 	Reviews []Review // without Threads
 	Total   int      // matches in the service, which can be more than the reviews returned
@@ -36,6 +53,7 @@ type TicketSet struct {
 }
 
 type Review struct {
+	Connection  string // filled in by package connector, so an action can go back to it
 	URL         string
 	Key         string // short name in the service's own style, such as "app#12"
 	Repo        string // full path on the host, such as "acme/app"

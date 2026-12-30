@@ -12,10 +12,30 @@ import (
 
 	"github.com/jigsmiths/sitrep/internal/config"
 	"github.com/jigsmiths/sitrep/internal/connector"
+	"github.com/jigsmiths/sitrep/internal/source"
 	"github.com/jigsmiths/sitrep/internal/tui"
 )
 
-func screen(t *testing.T, model tui.Model) string {
+type diffingReviews struct{ fakeReviews }
+
+func (diffingReviews) Diff(_ context.Context, r source.Review) (string, error) {
+	return "+a new line in " + r.Key + "\n", nil
+}
+
+func TestTheViewAsksARowsConnectionForItsDiff(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	got := run(t, map[string]any{"github": diffingReviews{approvedReview()}})
+
+	if drawn := screen(t, got.model, 'd'); !strings.Contains(drawn, "app#1 · diff") || !strings.Contains(drawn, "+a new line in app#1") {
+		t.Errorf("d does not show the diff from the connection:\n%s", drawn)
+	}
+	if drawn := screen(t, got.model, 't'); !strings.Contains(drawn, "Cannot show the threads of app#1: this connection cannot show review threads") {
+		t.Errorf("t on a connection without threads does not say so:\n%s", drawn)
+	}
+}
+
+func screen(t *testing.T, model tui.Model, keys ...rune) string {
 	t.Helper()
 	var current tea.Model = model
 	current, _ = current.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
@@ -35,6 +55,11 @@ func screen(t *testing.T, model tui.Model) string {
 		}
 	}
 	settle(model.Init())
+	for _, key := range keys {
+		var next tea.Cmd
+		current, next = current.Update(tea.KeyPressMsg(tea.Key{Code: key, Text: string(key)}))
+		settle(next)
+	}
 	return ansi.Strip(current.View().Content)
 }
 
