@@ -1,0 +1,138 @@
+// Package source holds the neutral types that every connector translates its service's data into.
+package source
+
+import "context"
+
+type ReviewSource interface {
+	Reviews(ctx context.Context) (ReviewSet, error)
+}
+
+type TicketSource interface {
+	Tickets(ctx context.Context) (TicketSet, error)
+}
+
+// "The viewer" is the account that the connection is logged in as.
+type ReviewSet struct {
+	Authored  []Review // open reviews that the viewer wrote
+	Requested []Review // open reviews that wait for the viewer's review
+}
+
+type TicketSet struct {
+	Assigned []Ticket // open tickets assigned to the viewer
+	Notified []Ticket // other tickets where the service says someone wrote to the viewer
+}
+
+type Review struct {
+	URL         string
+	Key         string // short name in the service's own style, such as "app#12"
+	Repo        string // full path on the host, such as "acme/app"
+	Number      int
+	Title       string
+	Author      string
+	AuthorIsBot bool
+	Draft       bool
+	Decision    Decision
+	Checks      Checks
+	Merge       Merge
+	Threads     []Thread
+}
+
+type Thread struct {
+	Resolved bool
+	Last     Comment
+}
+
+type Comment struct {
+	Author       string
+	Body         string
+	URL          string
+	Mine         bool // the viewer wrote it
+	Acknowledged bool // the viewer marked it as seen, for example with a reaction
+}
+
+type Decision int
+
+const (
+	DecisionNone Decision = iota
+	DecisionRequired
+	DecisionChangesRequested
+	DecisionApproved
+)
+
+func (d Decision) String() string {
+	switch d {
+	case DecisionRequired:
+		return "required"
+	case DecisionChangesRequested:
+		return "changes requested"
+	case DecisionApproved:
+		return "approved"
+	default:
+		return "none"
+	}
+}
+
+type Checks int
+
+const (
+	ChecksNone Checks = iota
+	ChecksPassing
+	ChecksFailing
+	ChecksRunning
+)
+
+func (c Checks) String() string {
+	switch c {
+	case ChecksPassing:
+		return "passing"
+	case ChecksFailing:
+		return "failing"
+	case ChecksRunning:
+		return "running"
+	default:
+		return "none"
+	}
+}
+
+type Merge int
+
+const (
+	MergeUnknown Merge = iota
+	MergeClean
+	MergeConflicting
+)
+
+func (m Merge) String() string {
+	switch m {
+	case MergeClean:
+		return "clean"
+	case MergeConflicting:
+		return "conflicts"
+	default:
+		return "unknown"
+	}
+}
+
+type Ticket struct {
+	Key      string
+	Title    string
+	URL      string
+	Status   string // the status name as the service shows it
+	Phase    Phase
+	Links    []Link
+	Comments []Comment // by people only, oldest first
+}
+
+type Phase int
+
+const (
+	PhaseQueued Phase = iota // nobody works on it yet
+	PhaseStarted
+	PhaseTesting // in progress, in a status that the user's config names as a test status
+)
+
+// A Link joins its ticket to the Review that has the same URL.
+type Link struct {
+	URL    string
+	Merged bool // the ticket service knows that the linked review was merged
+}

@@ -1,9 +1,5 @@
-/APP_NAME
-/.idea/
+/sitrep
 /dist/
 /coverage.out
 /coverage.html
-
-web/node_modules/
-web/dist/*
-!web/dist/.gitkeep
+/.idea/

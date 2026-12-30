@@ -10,20 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  web:
-    uses: jigsmiths/.github/.github/workflows/frontend.yml@main
-    with:
-      artifact: web-dist
-
   go:
-    needs: web
     uses: jigsmiths/.github/.github/workflows/go.yml@main
     with:
-      web-artifact: web-dist
-
-  dist-placeholder:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check web/dist placeholder is tracked # goreleaser refuses an untracked web/dist
-        run: git ls-files --error-unmatch web/dist/.gitkeep
+      race: true
+      test-timeout: 5m
