@@ -14,19 +14,24 @@ import (
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
-const generous = 30 * time.Second
+const (
+	generous  = 30 * time.Second
+	openQuery = "is:open author:@me"
+)
 
 var nine = time.Date(2026, 3, 10, 9, 0, 0, 0, time.UTC)
 
 type code struct {
 	set     source.ReviewSet
-	found   []source.SearchResult
 	err     error
+	byQuery map[string]source.SearchResult
 	queries [][]string
+	listed  int
 	actions []string
 }
 
 func (c *code) Reviews(context.Context) (source.ReviewSet, error) {
+	c.listed++
 	if c.err != nil {
 		return source.ReviewSet{}, c.err
 	}
@@ -38,7 +43,11 @@ func (c *code) Search(_ context.Context, queries []string) ([]source.SearchResul
 	if c.err != nil {
 		return nil, c.err
 	}
-	return c.found, nil
+	var results []source.SearchResult
+	for _, query := range queries {
+		results = append(results, c.byQuery[query])
+	}
+	return results, nil
 }
 
 type work struct{ set source.TicketSet }
@@ -62,8 +71,11 @@ func fixture() (*code, Board) {
 	merged.Status = source.StatusMerged
 
 	codeSource := &code{
-		set:   source.ReviewSet{Authored: []source.Review{approved, draft}, Requested: []source.Review{asked}},
-		found: []source.SearchResult{{Reviews: []source.Review{merged}, Total: 40}, {Reviews: []source.Review{draft, approved}, Total: 2}},
+		set: source.ReviewSet{Authored: []source.Review{approved, draft}, Requested: []source.Review{asked}},
+		byQuery: map[string]source.SearchResult{
+			"is:merged merged:>=2026-02-24": {Reviews: []source.Review{merged}, Total: 40},
+			openQuery:                       {Reviews: []source.Review{draft, approved}, Total: 2},
+		},
 	}
 	ticket := source.Ticket{
 		Key: "T-1", Title: "ticket 1", URL: "https://work.example.test/T-1", Status: "In Progress",
@@ -100,8 +112,8 @@ func TestLoadBuildsEveryTab(t *testing.T) {
 	if len(snapshot.Problems) != 0 {
 		t.Errorf("problems: got %v, want none", snapshot.Problems)
 	}
-	if !snapshot.Taken.Equal(nine) {
-		t.Errorf("taken: got %v, want %v", snapshot.Taken, nine)
+	if taken := snapshot.Tabs[0].Taken; !taken.Equal(nine) {
+		t.Errorf("taken: got %v, want %v", taken, nine)
 	}
 	want := []struct {
 		title string
@@ -198,7 +210,7 @@ func TestLoadReportsATabItCannotFill(t *testing.T) {
 		{Title: "Old", Kind: config.TabReviews, Connection: "code", Filters: `updated:<{{ nowModify "soon" }}`},
 		{Title: "Open", Kind: config.TabReviews, Connection: "code", Filters: "is:open"},
 	}
-	codeSource.found = codeSource.found[:1]
+	codeSource.byQuery["is:open"] = codeSource.byQuery["is:merged merged:>=2026-02-24"]
 
 	snapshot := b.Load(context.Background(), Snapshot{})
 

@@ -147,8 +147,9 @@ func (a app) interactive(ctx context.Context, cfg config.Config, problems []conf
 		titles[i] = tab.Title
 	}
 	model := tui.New(ctx, tui.Options{
-		Load: tabs.Load,
-		Open: tui.OpenURL,
+		Load:    tabs.Load,
+		LoadTab: tabs.LoadTab,
+		Open:    tui.OpenURL,
 
 		Threads:         tabs.Threads,
 		Diff:            tabs.Diff,

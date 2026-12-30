@@ -18,8 +18,9 @@ import (
 )
 
 type Options struct {
-	Load func(ctx context.Context, previous board.Snapshot) board.Snapshot
-	Open func(url string) error
+	Load    func(ctx context.Context, previous board.Snapshot) board.Snapshot
+	LoadTab func(ctx context.Context, previous board.Snapshot, tab int) board.Snapshot
+	Open    func(url string) error
 
 	Threads         func(ctx context.Context, r source.Review) ([]source.Discussion, error)
 	Diff            func(ctx context.Context, r source.Review) (string, error)
@@ -37,6 +38,8 @@ const (
 	firstLoad phase = iota
 	idle
 	refreshing
+	refreshingOnRequest
+	refreshingOneTab
 )
 
 type mode int
@@ -58,8 +61,9 @@ type Model struct {
 	reader  reader
 	toMerge source.Review // only while mode is confirmingAutoMerge
 
-	snapshot board.Snapshot
-	phase    phase
+	snapshot      board.Snapshot
+	phase         phase
+	refreshingTab int
 
 	tab          int
 	cursors      []cursor
@@ -113,7 +117,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.phase = refreshing
 		return m, tea.Batch(m.tick(), m.load())
 	case snapshotMsg:
-		m.apply(msg.snapshot)
+		asked, tab := m.phase, m.refreshingTab
+		fresh := m.apply(msg.snapshot)
+		switch asked {
+		case refreshingOneTab:
+			m.notice = refreshedNotice(msg.snapshot.Tabs[tab].Title, msg.snapshot, []board.Tab{msg.snapshot.Tabs[tab]}, fresh)
+		case refreshingOnRequest:
+			m.notice = refreshedNotice("Everything", msg.snapshot, msg.snapshot.Tabs, fresh)
+		}
 	case openedMsg:
 		if msg.err != nil {
 			m.notice = "Cannot open the link: " + msg.err.Error()
@@ -193,8 +204,13 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "shift+tab", "left":
 		m.switchTab(-1)
 	case "r":
+		if m.phase == idle && m.tab < len(m.snapshot.Tabs) {
+			m.phase, m.refreshingTab = refreshingOneTab, m.tab
+			return m, m.loadTab(m.tab)
+		}
+	case "R":
 		if m.phase == idle {
-			m.phase = refreshing
+			m.phase = refreshingOnRequest
 			return m, m.load()
 		}
 	case "/":
@@ -275,7 +291,31 @@ func (m *Model) onFilterKey(name, text string) {
 	m.restoreCursors()
 }
 
-func (m *Model) apply(snapshot board.Snapshot) {
+// A refresh with a problem gets no notice, because the problem is on screen.
+func refreshedNotice(subject string, snapshot board.Snapshot, refreshed []board.Tab, fresh map[string]bool) string {
+	if len(snapshot.Problems) > 0 {
+		return ""
+	}
+	counted := map[string]bool{}
+	for _, tab := range refreshed {
+		if tab.Problem != "" {
+			return ""
+		}
+		for _, row := range tab.Rows {
+			if fresh[rowID(row)] {
+				counted[rowID(row)] = true
+			}
+		}
+	}
+	if len(counted) == 0 {
+		return subject + " refreshed: no changes"
+	}
+	return fmt.Sprintf("%s refreshed: %d %s changed", subject, len(counted), plural(len(counted), "row", "rows"))
+}
+
+// apply gives the rows that differ from the snapshot before, by row id.
+func (m *Model) apply(snapshot board.Snapshot) (fresh map[string]bool) {
+	fresh = map[string]bool{}
 	seen := map[string]string{}
 	for _, tab := range snapshot.Tabs {
 		for _, row := range tab.Rows {
@@ -285,7 +325,7 @@ func (m *Model) apply(snapshot board.Snapshot) {
 	if m.phase != firstLoad {
 		for id, now := range seen {
 			if before, known := m.seen[id]; !known || before != now {
-				m.changed[id] = true
+				m.changed[id], fresh[id] = true, true
 			}
 		}
 	}
@@ -300,6 +340,7 @@ func (m *Model) apply(snapshot board.Snapshot) {
 		m.tab = max(0, min(m.tab, len(snapshot.Tabs)-1))
 	}
 	m.restoreCursors()
+	return fresh
 }
 
 func rowID(row attention.Row) string {

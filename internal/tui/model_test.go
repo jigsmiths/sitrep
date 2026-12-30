@@ -20,13 +20,14 @@ import (
 var clock = time.Date(2026, 3, 10, 14, 2, 5, 0, time.UTC)
 
 type harness struct {
-	t       *testing.T
-	model   Model
-	queue   []board.Snapshot // what Load answers, in order. The last one repeats.
-	loads   []board.Snapshot // the snapshot each Load started from
-	opened  []string
-	openErr error
-	quit    bool
+	t        *testing.T
+	model    Model
+	queue    []board.Snapshot // what each load answers, in order. The last one repeats.
+	loads    []board.Snapshot // the snapshot each load started from, for one tab or all
+	tabLoads []int
+	opened   []string
+	openErr  error
+	quit     bool
 
 	discussions []source.Discussion
 	diff        string
@@ -44,6 +45,15 @@ func newHarness(t *testing.T, problems []config.Problem, snapshots ...board.Snap
 	h.model = New(context.Background(), Options{
 		Load: func(_ context.Context, previous board.Snapshot) board.Snapshot {
 			h.loads = append(h.loads, previous)
+			next := h.queue[0]
+			if len(h.queue) > 1 {
+				h.queue = h.queue[1:]
+			}
+			return next
+		},
+		LoadTab: func(_ context.Context, previous board.Snapshot, tab int) board.Snapshot {
+			h.loads = append(h.loads, previous)
+			h.tabLoads = append(h.tabLoads, tab)
 			next := h.queue[0]
 			if len(h.queue) > 1 {
 				h.queue = h.queue[1:]
@@ -166,12 +176,11 @@ func ticketRow(state attention.State, key, title string, reasons ...string) atte
 }
 
 func tab(title string, rows ...attention.Row) board.Tab {
-	return board.Tab{Title: title, Rows: rows, Total: len(rows)}
+	return board.Tab{Title: title, Rows: rows, Total: len(rows), Taken: clock}
 }
 
 func twoTabs() board.Snapshot {
 	return board.Snapshot{
-		Taken: clock,
 		Tabs: []board.Tab{
 			tab("Attention",
 				reviewRow(attention.Reply, "app#1", "fix the login page", "1 thread"),
@@ -290,6 +299,82 @@ func TestTheTimerRefreshesUnlessARefreshIsRunning(t *testing.T) {
 	h.press("r")
 	if len(h.loads) != 3 || h.model.phase != idle {
 		t.Errorf("after r: %d loads and phase %v, want 3 and idle", len(h.loads), h.model.phase)
+	}
+}
+
+func TestRRefreshesTheTabAndCapitalRRefreshesEverything(t *testing.T) {
+	later := twoTabs()
+	later.Tabs[1].Taken = clock.Add(time.Hour)
+	h := start(t, 120, 30, twoTabs(), later)
+
+	h.press("r", "tab", "r")
+	if !slices.Equal(h.tabLoads, []int{0, 1}) {
+		t.Fatalf("r loaded the tabs %v, want the active one each time: 0, then 1", h.tabLoads)
+	}
+	if screen := h.screen(); !strings.Contains(screen, "15:02:05") || strings.Contains(screen, "14:02:05") {
+		t.Errorf("the clock is not the active tab's:\n%s", screen)
+	}
+	h.press("shift+tab")
+	if screen := h.screen(); !strings.Contains(screen, "14:02:05") {
+		t.Errorf("the clock did not follow the tab:\n%s", screen)
+	}
+
+	loads := len(h.loads)
+	h.press("R")
+	if len(h.tabLoads) != 2 || len(h.loads) != loads+1 {
+		t.Errorf("R: %d loads of one tab and %d loads in all, want 2 and %d", len(h.tabLoads), len(h.loads), loads+1)
+	}
+
+	h.press("tab")
+	oneTab, _ := h.model.Update(key("r"))
+	if screen := ansi.Strip(oneTab.(Model).View().Content); !strings.Contains(screen, "refreshing Merged…") {
+		t.Errorf("r does not name the tab it refreshes:\n%s", screen)
+	}
+	everything, _ := h.model.Update(key("R"))
+	if screen := ansi.Strip(everything.(Model).View().Content); !strings.Contains(screen, "refreshing…") {
+		t.Errorf("R does not say it refreshes:\n%s", screen)
+	}
+	_, second := oneTab.Update(key("R"))
+	if second != nil {
+		t.Error("R started a load while r's was running")
+	}
+}
+
+func TestARefreshTheUserAskedForSaysWhenItIsDone(t *testing.T) {
+	changed := twoTabs()
+	changed.Tabs[0].Rows[2] = reviewRow(attention.Merge, "lib#4", "bump the parser", "approved")
+	changed.Tabs[1].Rows = append(changed.Tabs[1].Rows, reviewRow(attention.Merged, "app#8", "older work", "merged"))
+	failed := twoTabs()
+	failed.Tabs[1].Problem = "no route to host; showing the rows from 14:02"
+	h := start(t, 120, 30, twoTabs(), twoTabs(), changed, twoTabs(), changed, failed)
+
+	h.press("r")
+	if screen := h.screen(); !strings.Contains(screen, "Attention refreshed: no changes") {
+		t.Errorf("r without changes does not say so:\n%s", screen)
+	}
+	h.press("r")
+	if screen := h.screen(); !strings.Contains(screen, "Attention refreshed: 1 row changed") {
+		t.Errorf("r does not count the changed row of its tab alone:\n%s", screen)
+	}
+	h.press("j")
+	if strings.Contains(h.screen(), "refreshed") {
+		t.Errorf("the notice stays after the next key:\n%s", h.screen())
+	}
+
+	h.press("R")
+	h.press("R")
+	if screen := h.screen(); !strings.Contains(screen, "Everything refreshed: 2 rows changed") {
+		t.Errorf("R does not count the changed rows of every tab:\n%s", screen)
+	}
+
+	h.press("tab", "r")
+	if screen := h.screen(); strings.Contains(screen, "refreshed") || !strings.Contains(screen, "no route to host") {
+		t.Errorf("a refresh that failed says it refreshed, or hides its problem:\n%s", screen)
+	}
+
+	h.send(tickMsg{})
+	if strings.Contains(h.screen(), "refreshed") {
+		t.Errorf("the timer's refresh left a notice:\n%s", h.screen())
 	}
 }
 

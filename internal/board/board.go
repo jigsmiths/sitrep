@@ -24,13 +24,15 @@ type Board struct {
 type Snapshot struct {
 	Tabs     []Tab
 	Problems []config.Problem // the connections that failed in this refresh
-	Taken    time.Time
 
+	listsTaken  time.Time
+	listAnswers []connector.Answer
 	lastHealthy map[string]keptAnswer // by connection name
 }
 
 type Tab struct {
 	Title   string
+	Taken   time.Time
 	Rows    []attention.Row
 	Total   int    // a reviews tab counts every match in the service, which can be more than the rows
 	Problem string // why this refresh could not fill the tab, even when rows of an earlier refresh remain
@@ -57,38 +59,78 @@ type batch struct {
 	err        error
 }
 
+type fetchScope struct {
+	connectionLists bool
+	searchTabs      []int
+}
+
 // Where a connection fails, the rows of previous stay and a problem says so.
 func (b Board) Load(ctx context.Context, previous Snapshot) Snapshot {
+	everything := fetchScope{connectionLists: true}
+	for i := range b.Tabs {
+		everything.searchTabs = append(everything.searchTabs, i)
+	}
+	return b.load(ctx, previous, everything)
+}
+
+// The Attention and Mine tabs share one fetch, so loading either refreshes both.
+func (b Board) LoadTab(ctx context.Context, previous Snapshot, tab int) Snapshot {
+	if len(previous.Tabs) != len(b.Tabs) || tab < 0 || tab >= len(b.Tabs) {
+		return b.Load(ctx, previous)
+	}
+	switch b.Tabs[tab].Kind {
+	case config.TabReviews:
+		return b.load(ctx, previous, fetchScope{searchTabs: []int{tab}})
+	case config.TabAttention, config.TabMine:
+		return b.load(ctx, previous, fetchScope{connectionLists: true})
+	}
+	return previous
+}
+
+func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Snapshot {
 	now := b.Now()
 	tabs := make([]Tab, len(b.Tabs))
-	batches, unasked := b.batches(now)
+	for i := range tabs {
+		switch {
+		case slices.Contains(scope.searchTabs, i):
+			tabs[i].Taken = now
+		case len(previous.Tabs) == len(tabs):
+			tabs[i].search, tabs[i].Problem, tabs[i].Taken = previous.Tabs[i].search, previous.Tabs[i].Problem, previous.Tabs[i].Taken
+		}
+	}
+	batches, unasked := b.batches(now, scope.searchTabs)
 	for i, problem := range unasked {
 		tabs[i].Problem = problem
 	}
 
-	var answers []connector.Answer
+	var fetched []connector.Answer
 	var wg sync.WaitGroup
-	wg.Go(func() { answers = connector.FetchEach(ctx, b.Connections) })
+	if scope.connectionLists {
+		wg.Go(func() { fetched = connector.FetchEach(ctx, b.Connections) })
+	}
 	for _, search := range batches {
 		wg.Go(func() { search.results, search.err = connector.Search(ctx, search.connection, search.queries) })
 	}
 	wg.Wait()
 
-	snapshot := Snapshot{Tabs: tabs, Taken: now, lastHealthy: map[string]keptAnswer{}}
-	for i, answer := range answers {
-		last, kept := previous.lastHealthy[answer.Connection]
-		switch {
-		case answer.Healthy():
-			last, kept = keptAnswer{answer: answer, at: now}, true
-		case kept:
-			answers[i].Reviews, answers[i].Tickets = last.answer.Reviews, last.answer.Tickets
-			answers[i].Failed = withAge(answer.Failed, last.at)
-		}
-		if kept {
-			snapshot.lastHealthy[answer.Connection] = last
+	snapshot := Snapshot{Tabs: tabs, listsTaken: previous.listsTaken, listAnswers: previous.listAnswers, lastHealthy: previous.lastHealthy}
+	if scope.connectionLists {
+		snapshot.listsTaken, snapshot.listAnswers, snapshot.lastHealthy = now, fetched, map[string]keptAnswer{}
+		for i, answer := range fetched {
+			last, kept := previous.lastHealthy[answer.Connection]
+			switch {
+			case answer.Healthy():
+				last, kept = keptAnswer{answer: answer, at: now}, true
+			case kept:
+				fetched[i].Reviews, fetched[i].Tickets = last.answer.Reviews, last.answer.Tickets
+				fetched[i].Failed = withAge(answer.Failed, last.at)
+			}
+			if kept {
+				snapshot.lastHealthy[answer.Connection] = last
+			}
 		}
 	}
-	merged := connector.Merge(answers)
+	merged := connector.Merge(snapshot.listAnswers)
 	snapshot.Problems = merged.Problems
 
 	for _, search := range batches {
@@ -101,6 +143,7 @@ func (b Board) Load(ctx context.Context, previous Snapshot) Snapshot {
 			if len(previous.Tabs) == len(tabs) && previous.Tabs[i].search.fetched {
 				tabs[i].search = previous.Tabs[i].search
 				tabs[i].Problem = withAge([]string{tabs[i].Problem}, tabs[i].search.at)[0]
+				tabs[i].Taken = tabs[i].search.at
 			}
 		}
 	}
@@ -119,8 +162,9 @@ func (b Board) Load(ctx context.Context, previous Snapshot) Snapshot {
 		case config.TabInvalid:
 			tab.Problem = configured.Problem
 		case config.TabAttention:
-			tab.Rows = rows
+			tab.Rows, tab.Taken = rows, snapshot.listsTaken
 		case config.TabMine:
+			tab.Taken = snapshot.listsTaken
 			for _, review := range merged.Reviews.Authored {
 				if row, known := byReview[review.URL]; known {
 					tab.Rows = append(tab.Rows, row)
@@ -145,10 +189,10 @@ func (b Board) Load(ctx context.Context, previous Snapshot) Snapshot {
 }
 
 // Each connection gets one request for all its tabs. unasked is by tab index.
-func (b Board) batches(now time.Time) (batches []*batch, unasked map[int]string) {
+func (b Board) batches(now time.Time, searches []int) (batches []*batch, unasked map[int]string) {
 	unasked = map[int]string{}
 	for i, tab := range b.Tabs {
-		if tab.Kind != config.TabReviews {
+		if tab.Kind != config.TabReviews || !slices.Contains(searches, i) {
 			continue
 		}
 		at := slices.IndexFunc(b.Connections, func(c connector.Connection) bool { return c.Name == tab.Connection })
