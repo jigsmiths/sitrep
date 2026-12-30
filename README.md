@@ -50,7 +50,8 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 | `d` | Show the diff of the row's pull request. |
 | `M` | Enable auto-merge for the row's pull request. sitrep asks first, and only `y` enables it. |
 | `/` | Filter the rows of every tab by text. `enter` keeps the filter and `esc` clears it. |
-| `r` | Refresh now. |
+| `r` | Refresh the tab you are on. For a `reviews` tab that is one search. `attention` and `mine` tabs share one fetch, so they refresh together. |
+| `R` | Refresh every tab. After `r` or `R` the view says how many rows changed. |
 | `P` | Show or hide the preview. |
 | `q` | Quit. |
 
@@ -112,7 +113,7 @@ tabs:
 ```
 
 `refresh` is how often the interactive view fetches by itself. The default is `5m` and the shortest is `10s`.
-`r` in the view refreshes at once, whatever the interval.
+`r` and `R` in the view refresh at once, whatever the interval.
 
 ### Connections
 

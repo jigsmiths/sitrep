@@ -136,7 +136,7 @@ func TestTheTableScrollsWithTheCursor(t *testing.T) {
 }
 
 func TestTheTabBarKeepsTheActiveTabOnScreen(t *testing.T) {
-	snapshot := board.Snapshot{Taken: clock}
+	var snapshot board.Snapshot
 	for i := range 9 {
 		snapshot.Tabs = append(snapshot.Tabs, tab(fmt.Sprintf("Section %d", i)))
 	}

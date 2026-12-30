@@ -40,7 +40,7 @@ const (
 	tableWidthForReasons = 80
 )
 
-const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · / filter · r refresh · P preview · q quit"
+const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · / filter · r refresh tab · R refresh all · P preview · q quit"
 
 type layout struct {
 	footer        []string
@@ -316,10 +316,13 @@ func (m Model) status() string {
 	if m.filter != "" && !m.typingFilter {
 		parts = append(parts, "filter: "+m.filter)
 	}
-	if m.phase == idle {
-		parts = append(parts, m.snapshot.Taken.Format(time.TimeOnly))
-	} else {
+	switch {
+	case m.phase == refreshingOneTab:
+		parts = append(parts, "refreshing "+m.snapshot.Tabs[m.refreshingTab].Title+"…")
+	case m.phase != idle || m.tab >= len(m.snapshot.Tabs):
 		parts = append(parts, "refreshing…")
+	default:
+		parts = append(parts, m.snapshot.Tabs[m.tab].Taken.Format(time.TimeOnly))
 	}
 	return strings.Join(parts, " · ")
 }

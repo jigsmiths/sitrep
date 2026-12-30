@@ -31,6 +31,11 @@ func (m Model) load() tea.Cmd {
 	return func() tea.Msg { return snapshotMsg{m.options.Load(m.ctx, previous)} }
 }
 
+func (m Model) loadTab(tab int) tea.Cmd {
+	previous := m.snapshot
+	return func() tea.Msg { return snapshotMsg{m.options.LoadTab(m.ctx, previous, tab)} }
+}
+
 type threadsMsg struct {
 	key         string
 	discussions []source.Discussion
