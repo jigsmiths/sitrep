@@ -39,9 +39,10 @@ const (
 	TabAttention
 	TabMine    // the user's own open reviews, from every connection
 	TabReviews // one connection's answer to Filters
+	TabTickets
 )
 
-var tabKinds = map[string]TabKind{"attention": TabAttention, "mine": TabMine, "reviews": TabReviews}
+var tabKinds = map[string]TabKind{"attention": TabAttention, "mine": TabMine, "reviews": TabReviews, "tickets": TabTickets}
 
 type Tab struct {
 	Title      string
@@ -52,7 +53,7 @@ type Tab struct {
 }
 
 func defaultTabs() []Tab {
-	return []Tab{{Title: "Attention", Kind: TabAttention}, {Title: "Mine", Kind: TabMine}}
+	return []Tab{{Title: "Attention", Kind: TabAttention}, {Title: "Mine", Kind: TabMine}, {Title: "Tickets", Kind: TabTickets}}
 }
 
 type Connection struct {

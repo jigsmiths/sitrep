@@ -50,6 +50,7 @@ func newStyles(dark bool) styles {
 			attention.Review:  plain.Foreground(cyan),
 			attention.Waiting: faint,
 			attention.Draft:   faint,
+			attention.Todo:    faint,
 			attention.Merged:  plain.Foreground(magenta).Faint(true),
 			attention.Closed:  plain.Foreground(red).Faint(true),
 		},

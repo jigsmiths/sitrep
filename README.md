@@ -50,7 +50,7 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 | `d` | Show the diff of the row's pull request. |
 | `M` | Enable auto-merge for the row's pull request. sitrep asks first, and only `y` enables it. |
 | `/` | Filter the rows of every tab by text. `enter` keeps the filter and `esc` clears it. |
-| `r` | Refresh the tab you are on. For a `reviews` tab that is one search. `attention` and `mine` tabs share one fetch, so they refresh together. |
+| `r` | Refresh the tab you are on. For a `reviews` tab that is one search. `attention`, `mine` and `tickets` tabs share one fetch, so they refresh together. |
 | `R` | Refresh every tab. After `r` or `R` the view says how many rows changed. |
 | `P` | Show or hide the preview. |
 | `q` | Quit. |
@@ -138,12 +138,13 @@ with the line number.
 ### Tabs
 
 Every entry under `tabs` is one tab of the interactive view, in that order. Without `tabs` the view has
-`Attention` and `Mine`.
+`Attention`, `Mine` and `Tickets`.
 
 | Type | Shows | Needs |
 | --- | --- | --- |
 | `attention` | The list of `--plain`, from every connection. | |
 | `mine` | Your open pull requests, from every connection. | |
+| `tickets` | Every open ticket assigned to you, from every connection. | |
 | `reviews` | The pull requests that one connection finds for `filters`, at most 30, newest first. The tab's number is the count of all matches. | `connection` and `filters` |
 
 `filters` is in the search syntax of the connection's service. For `github` that is the
@@ -154,6 +155,10 @@ no other template works.
 
 A row in a `mine` or `reviews` tab has the same state and reasons as in `Attention`. A pull request that is
 not yours shows the state its author would see, and a merged or closed one shows `MERGED` or `CLOSED`.
+
+A row in a `tickets` tab has the state and reasons of `Attention` too, with the ticket's status among the
+reasons. A ticket that `Attention` leaves out, because nobody has started it and it has no pull request, shows
+`TODO`.
 
 A wrong tab keeps its place and shows its problem, and the other tabs load.
 

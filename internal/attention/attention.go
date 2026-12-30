@@ -22,13 +22,14 @@ const (
 	Review
 	Waiting
 	Draft
+	Todo
 	// Only ForReview gives the states below.
 	Merged
 	Closed
 )
 
 func (s State) String() string {
-	return [...]string{"REPLY", "FIX", "MERGE", "TEST", "REVIEW", "WAITING", "DRAFT", "MERGED", "CLOSED"}[s]
+	return [...]string{"REPLY", "FIX", "MERGE", "TEST", "REVIEW", "WAITING", "DRAFT", "TODO", "MERGED", "CLOSED"}[s]
 }
 
 type Subject int
@@ -132,6 +133,39 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 			cmp.Compare(a.State, b.State),
 			strings.Compare(a.Key, b.Key),
 			cmp.Compare(a.Review.Number, b.Review.Number),
+		)
+	})
+	return rows
+}
+
+func AssignedTickets(reviews source.ReviewSet, tickets source.TicketSet) []Row {
+	var rows []Row
+	shown := map[string]bool{}
+	for _, row := range Rows(source.ReviewSet{Authored: reviews.Authored}, source.TicketSet{Assigned: tickets.Assigned}) {
+		if row.HasTicket() {
+			rows = append(rows, row)
+			shown[row.Ticket.URL] = true
+		}
+	}
+	for _, t := range tickets.Assigned {
+		if shown[t.URL] {
+			continue
+		}
+		signals := append(replySignals(t), signal{state: Todo, reason: t.Status, url: t.URL})
+		rows = append(rows, newRow(t.Key, t.Title, signals, SubjectTicket, source.Review{}, t))
+	}
+
+	for i, row := range rows {
+		named := slices.ContainsFunc(row.Reasons, func(reason string) bool { return strings.Contains(reason, row.Ticket.Status) })
+		if !named {
+			rows[i].Reasons = append([]string{row.Ticket.Status}, row.Reasons...)
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b Row) int {
+		return cmp.Or(
+			cmp.Compare(a.State, b.State),
+			strings.Compare(a.Ticket.Status, b.Ticket.Status),
+			strings.Compare(a.Key, b.Key),
 		)
 	})
 	return rows

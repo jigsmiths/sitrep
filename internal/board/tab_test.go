@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jigsmiths/sitrep/internal/config"
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
@@ -111,6 +112,37 @@ func TestLoadTabThatFailsKeepsItsRowsAndLeavesTheOtherTabsAlone(t *testing.T) {
 	}
 	if len(third.Problems) != 1 || third.Problems[0].Message != stale {
 		t.Errorf("a search dropped the problem of the lists: got %v", third.Problems)
+	}
+}
+
+func TestATicketsTabShowsTheAssignedTicketsAndRefreshesWithTheLists(t *testing.T) {
+	codeSource, b := fixture()
+	queued := source.Ticket{Key: "T-2", Title: "ticket 2", URL: "https://work.example.test/T-2", Status: "Todo"}
+	tickets := b.Connections[1].Source.(work)
+	tickets.set.Assigned = append(tickets.set.Assigned, queued)
+	b.Connections[1].Source = tickets
+	b.Tabs = append(b.Tabs, config.Tab{Title: "Tickets", Kind: config.TabTickets})
+	const ticketsTab = 4
+
+	first := b.Load(context.Background(), Snapshot{})
+
+	tab := first.Tabs[ticketsTab]
+	want := []string{"MERGE T-1 In Progress, approved | ticket 1", "TODO T-2 Todo | ticket 2"}
+	if got := summary(tab.Rows); !slices.Equal(got, want) || tab.Total != 2 || tab.Problem != "" {
+		t.Errorf("the tickets tab: got %q, total %d and problem %q; want %q", got, tab.Total, tab.Problem, want)
+	}
+	if got := summary(first.Tabs[attentionTab].Rows); len(got) != 3 {
+		t.Errorf("attention changed: got %q, want its 3 rows without the queued ticket", got)
+	}
+
+	later := nine.Add(time.Minute)
+	b.Now = func() time.Time { return later }
+	second := b.LoadTab(context.Background(), first, ticketsTab)
+	if codeSource.listed != 2 || len(codeSource.queries) != 1 {
+		t.Errorf("got %d fetches of the lists and %d searches, want 2 and the first load's 1", codeSource.listed, len(codeSource.queries))
+	}
+	if !second.Tabs[ticketsTab].Taken.Equal(later) || !second.Tabs[attentionTab].Taken.Equal(later) {
+		t.Errorf("taken: tickets at %v and attention at %v, want both at %v", second.Tabs[ticketsTab].Taken, second.Tabs[attentionTab].Taken, later)
 	}
 }
 
