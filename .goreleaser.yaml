@@ -1,61 +1,53 @@
 version: 2
 
-project_name: APP_NAME
+project_name: sitrep
 
 before:
   hooks:
     - go mod download
 
 builds:
-  - main: ./cmd/APP_NAME
-    binary: APP_NAME
+  - main: ./cmd/sitrep
+    binary: sitrep
     env:
       - CGO_ENABLED=0
     goos:
       - darwin
       - linux
-      - windows
     goarch:
       - amd64
       - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
 
 archives:
   - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
-    format_overrides:
-      - goos: windows
-        formats: [zip]
     files:
       - LICENSE
 
 homebrew_casks:
-  - repository:
-      owner: GITHUB_OWNER
+  - binaries: [sitrep]
+    repository:
+      owner: jigsmiths
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: "https://github.com/GITHUB_OWNER/APP_NAME"
-    description: "APP_DESCRIPTION"
+    homepage: "https://github.com/jigsmiths/sitrep"
+    description: "What needs your attention across code reviews and tickets, in one terminal view"
     license: "MIT"
-
-dockers_v2:
-  - id: ghcr
-    images:
-      - "ghcr.io/GITHUB_OWNER/APP_NAME"
-    tags:
-      - "{{ .Version }}"
-      - latest
-    dockerfile: Dockerfile.goreleaser
-    platforms:
-      - linux/amd64
-      - linux/arm64
+    # The binary is not notarised, so macOS would quarantine it.
+    custom_block: |
+      postflight_steps do
+        run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{" }}staged_path{{ "}}" }}/sitrep"]
+      end
 
 checksum:
   name_template: checksums.txt
 
 release:
   github:
-    owner: GITHUB_OWNER
-    name: APP_NAME
+    owner: jigsmiths
+    name: sitrep
 
 changelog:
   sort: asc
