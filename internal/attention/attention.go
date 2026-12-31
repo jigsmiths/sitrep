@@ -120,12 +120,23 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		}
 	}
 
+	shownAsRequested := map[string]bool{}
 	for _, r := range reviews.Requested {
 		if r.AuthorIsBot {
 			continue
 		}
-		asked := signal{state: Review, reason: "review requested by " + r.Author, url: r.URL}
-		rows = append(rows, newRow(r.Key, r.Title, []signal{asked}, SubjectReview, r, source.Ticket{}))
+		signals := []signal{{state: Review, reason: "review requested by " + r.Author, url: r.URL}}
+		if at := slices.IndexFunc(reviews.ReviewedOfOthers, func(reviewed source.Review) bool { return reviewed.URL == r.URL }); at >= 0 {
+			signals = append(signals, repliesToViewer(reviews.ReviewedOfOthers[at])...)
+		}
+		rows = append(rows, newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{}))
+		shownAsRequested[r.URL] = true
+	}
+
+	for _, r := range reviews.ReviewedOfOthers {
+		if signals := repliesToViewer(r); len(signals) > 0 && !shownAsRequested[r.URL] {
+			rows = append(rows, newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{}))
+		}
 	}
 
 	slices.SortStableFunc(rows, func(a, b Row) int {
@@ -232,6 +243,22 @@ func reviewSignals(r source.Review) []signal {
 		signals = append(signals, signal{state: Waiting, reason: reason, url: r.URL})
 	}
 	return signals
+}
+
+func repliesToViewer(r source.Review) []signal {
+	var owed []source.Comment
+	for _, t := range r.Threads {
+		if t.Starter == source.StarterViewer && !t.Resolved && needsReply(t.Last) {
+			owed = append(owed, t.Last)
+		}
+	}
+	switch len(owed) {
+	case 0:
+		return nil
+	case 1:
+		return []signal{{state: Reply, reason: "reply from " + owed[0].Author, url: owed[0].URL, quote: quote(owed[0])}}
+	}
+	return []signal{{state: Reply, reason: fmt.Sprintf("%d replies", len(owed)), url: owed[0].URL, quote: quote(owed[0])}}
 }
 
 func replySignals(t source.Ticket) []signal {

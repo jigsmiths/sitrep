@@ -18,17 +18,31 @@ import (
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
-// GitHub prices a query by the rows it may return, and review threads multiply them, so only the user's own pull requests get threads.
-const query = `
+// GitHub prices a query by the rows it may return, and review threads multiply them, so only the user's own pull requests and the ones they reviewed get threads.
+const (
+	queryStart = `
 query{
   viewer{login}
   mine: search(query:"is:open is:pr author:@me archived:false", type:ISSUE, first:30){nodes{...withThreads}}
-  review: search(query:"is:open is:pr user-review-requested:@me archived:false", type:ISSUE, first:50){nodes{...pr}}
+  review: search(query:"is:open is:pr user-review-requested:@me archived:false", type:ISSUE, first:50){nodes{...pr}}`
+
+	reviewedSearch = `
+  reviewed: search(query:"is:open is:pr reviewed-by:@me -author:@me archived:false sort:updated-desc", type:ISSUE, first:20){nodes{...withOpenings}}`
+
+	// GitHub refuses a query with a fragment that nothing uses, so this goes only with reviewedSearch.
+	reviewedFragment = `
+fragment withOpenings on PullRequest{
+  ...pr
+  reviewThreads(first:20){nodes{isResolved opening: comments(first:1){nodes{author{login}}} comments(last:1){nodes{author{login} body url}}}}
+}`
+
+	queryEnd = `
 }
 fragment withThreads on PullRequest{
   ...pr
   reviewThreads(first:30){nodes{isResolved comments(last:1){nodes{author{login} body url}}}}
 }` + fragment
+)
 
 const fragment = `
 fragment pr on PullRequest{
@@ -64,7 +78,10 @@ type pullRequest struct {
 	ReviewThreads struct {
 		Nodes []struct {
 			IsResolved bool
-			Comments   struct {
+			Opening    struct {
+				Nodes []struct{ Author struct{ Login string } }
+			}
+			Comments struct {
 				Nodes []struct {
 					Author struct{ Login string }
 					Body   string
@@ -78,20 +95,23 @@ type pullRequest struct {
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
 type Connector struct {
-	run         Runner
-	mergeMethod string
+	run          Runner
+	mergeMethod  string
+	skipReviewed bool
 }
 
 var mergeMethods = []string{"merge", "squash", "rebase"}
 
 func Open(c config.Connection) (*Connector, error) {
 	var options struct {
-		MergeMethod string `yaml:"merge_method"`
+		MergeMethod  string `yaml:"merge_method"`
+		SkipReviewed bool   `yaml:"skip_reviewed"`
 	}
 	if err := c.Decode(&options); err != nil {
 		return nil, err
 	}
 	connector := New(runGH)
+	connector.skipReviewed = options.SkipReviewed
 	if options.MergeMethod != "" {
 		if !slices.Contains(mergeMethods, options.MergeMethod) {
 			return nil, fmt.Errorf("unknown merge_method %q: use one of %s", options.MergeMethod, strings.Join(mergeMethods, ", "))
@@ -183,15 +203,20 @@ func (c *Connector) EnableAutoMerge(ctx context.Context, r source.Review) error 
 }
 
 func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
+	query := queryStart + reviewedSearch + queryEnd + reviewedFragment
+	if c.skipReviewed {
+		query = queryStart + queryEnd
+	}
 	out, err := c.run(ctx, "api", "graphql", "-f", "query="+query)
 	if err != nil {
 		return source.ReviewSet{}, err
 	}
 	var answer struct {
 		Data struct {
-			Viewer struct{ Login string }
-			Mine   struct{ Nodes []pullRequest }
-			Review struct{ Nodes []pullRequest }
+			Viewer   struct{ Login string }
+			Mine     struct{ Nodes []pullRequest }
+			Review   struct{ Nodes []pullRequest }
+			Reviewed struct{ Nodes []pullRequest }
 		}
 	}
 	if err := json.Unmarshal(out, &answer); err != nil {
@@ -199,8 +224,9 @@ func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
 	}
 	viewer := answer.Data.Viewer.Login
 	return source.ReviewSet{
-		Authored:  reviews(answer.Data.Mine.Nodes, viewer),
-		Requested: reviews(answer.Data.Review.Nodes, viewer),
+		Authored:         reviews(answer.Data.Mine.Nodes, viewer),
+		Requested:        reviews(answer.Data.Review.Nodes, viewer),
+		ReviewedOfOthers: reviews(answer.Data.Reviewed.Nodes, viewer),
 	}, nil
 }
 
@@ -283,8 +309,16 @@ func reviews(pulls []pullRequest, viewer string) []source.Review {
 				continue
 			}
 			last := comments[len(comments)-1]
+			starter := source.StarterNotFetched
+			if opening := t.Opening.Nodes; len(opening) > 0 {
+				starter = source.StarterSomeoneElse
+				if viewer != "" && opening[0].Author.Login == viewer {
+					starter = source.StarterViewer
+				}
+			}
 			r.Threads = append(r.Threads, source.Thread{
 				Resolved: t.IsResolved,
+				Starter:  starter,
 				Last: source.Comment{
 					Author: loginOrGhost(last.Author.Login),
 					Body:   last.Body,

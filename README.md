@@ -125,6 +125,7 @@ Every entry is one connection. You can have several of the same type, each with 
 | `type` | every type | `github` or `linear`. |
 | `timeout` | every type | How long to wait for this connection. The default is `10s`. |
 | `merge_method` | `github` | How auto-merge merges: `merge`, `squash` or `rebase`. The default is `merge`. |
+| `skip_reviewed` | `github` | Set it to `true` to leave out the pull requests you reviewed. A refresh then costs about 9 points less. The default is `false`. |
 | `env_file` | `linear` | A shell env file with a line such as `LINEAR_API_KEY=...` or `export LINEAR_API_KEY="..."`. |
 | `test_statuses` | `linear` | The status names that mean a ticket waits for you to test it. The default is none. |
 
@@ -164,9 +165,12 @@ A wrong tab keeps its place and shows its problem, and the other tabs load.
 
 ### GitHub's request limit
 
-GitHub allows 5,000 points of GraphQL requests an hour. A refresh costs about 11 points for the lists, and 1 or 2
-more for all `reviews` tabs together. The default `refresh` of `5m` uses about 160 points an hour, and a
-`refresh` of `30s` about 1,560. Other tools that use `gh` share the same limit.
+GitHub allows 5,000 points of GraphQL requests an hour. A refresh costs about 20 points for the lists, and 1 or 2
+more for all `reviews` tabs together. The default `refresh` of `5m` uses about 260 points an hour, and a
+`refresh` of `30s` about 2,640. Other tools that use `gh` share the same limit.
+
+About 9 of the 20 points pay for the pull requests you reviewed. `skip_reviewed: true` on the connection
+leaves them out.
 
 ## States
 
@@ -174,7 +178,7 @@ Each row has one state, the most urgent of its reasons. The rows are sorted in t
 
 | State | Meaning |
 | --- | --- |
-| `REPLY` | Someone waits for your answer. A reviewer has the last word in an open thread of your pull request, or the newest comment on a ticket is from someone else and you have not reacted to it. |
+| `REPLY` | Someone waits for your answer. A reviewer has the last word in an open thread of your pull request, someone else has the last word in an open thread that you started on a pull request you reviewed, or the newest comment on a ticket is from someone else and you have not reacted to it. |
 | `FIX` | Your pull request needs work: changes requested, CI failing or conflicts. |
 | `MERGE` | Your pull request is approved. |
 | `TEST` | Your ticket is in one of the `test_statuses`, or it is in progress and its pull request is merged. |
@@ -190,6 +194,8 @@ What gets a row:
   have not read or answered.
 - Each of your open pull requests that no ticket links to.
 - Each open pull request where your review is requested.
+- Each open pull request of someone else that you reviewed, when someone answered a thread you started. sitrep
+  reads the 20 that changed last, and the first 20 threads of each.
 
 ## Development
 

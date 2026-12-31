@@ -43,8 +43,9 @@ type TicketSource interface {
 
 // "The viewer" is the account that the connection is logged in as.
 type ReviewSet struct {
-	Authored  []Review // open reviews that the viewer wrote
-	Requested []Review // open reviews that wait for the viewer's review
+	Authored         []Review // open reviews that the viewer wrote
+	Requested        []Review // open reviews that wait for the viewer's review
+	ReviewedOfOthers []Review
 }
 
 type TicketSet struct {
@@ -80,8 +81,17 @@ const (
 
 type Thread struct {
 	Resolved bool
+	Starter  Starter
 	Last     Comment
 }
+
+type Starter int
+
+const (
+	StarterNotFetched Starter = iota
+	StarterViewer
+	StarterSomeoneElse
+)
 
 type Comment struct {
 	Author       string
