@@ -10,7 +10,7 @@ import (
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
-func TestReviewsAsksForThreadsOnlyOnAuthoredPullRequests(t *testing.T) {
+func TestReviewsAsksForThreadsOnlyOnAuthoredAndReviewedPullRequests(t *testing.T) {
 	var asked string
 	run := func(_ context.Context, args ...string) ([]byte, error) {
 		asked = args[len(args)-1]
@@ -20,13 +20,16 @@ func TestReviewsAsksForThreadsOnlyOnAuthoredPullRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := strings.Count(asked, "reviewThreads("); got != 1 {
-		t.Errorf("the query asks for review threads %d times, want once", got)
+	if got := strings.Count(asked, "reviewThreads("); got != 2 {
+		t.Errorf("the query asks for review threads %d times, want twice", got)
 	}
 	for _, want := range []string{
 		"first:30){nodes{...withThreads}}",
 		"first:50){nodes{...pr}}",
 		"reviewThreads(first:30)",
+		"first:20){nodes{...withOpenings}}",
+		"fragment withOpenings on PullRequest{",
+		"reviewThreads(first:20)",
 	} {
 		if !strings.Contains(asked, want) {
 			t.Errorf("the query lacks %q", want)

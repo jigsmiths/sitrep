@@ -58,6 +58,33 @@ func TestEveryReviewNamesItsConnection(t *testing.T) {
 	}
 }
 
+func TestReviewedReviewsTravelWithTheOthers(t *testing.T) {
+	one := Connection{Name: "one", Timeout: generous, Source: reviews{set: source.ReviewSet{ReviewedOfOthers: []source.Review{{Key: "app#5"}}}}}
+	two := Connection{Name: "two", Timeout: generous, Source: reviews{set: source.ReviewSet{ReviewedOfOthers: []source.Review{{Key: "lib#6"}}}}}
+
+	result := FetchAll(context.Background(), []Connection{one, two})
+
+	got := result.Reviews.ReviewedOfOthers
+	if len(got) != 2 || got[0].Key != "app#5" || got[0].Connection != "one" || got[1].Key != "lib#6" || got[1].Connection != "two" {
+		t.Errorf("reviewed: got %+v, want app#5 from one and lib#6 from two", got)
+	}
+}
+
+func TestOpenAllTakesSkipReviewed(t *testing.T) {
+	configured := loadConnections(t, `
+connections:
+  - name: code
+    type: github
+    skip_reviewed: true
+`)
+
+	connections, problems := OpenAll(configured)
+
+	if len(connections) != 1 || len(problems) != 0 {
+		t.Errorf("got %d connections and the problems %+v, want the connection and no problem", len(connections), problems)
+	}
+}
+
 func TestOpenAllChecksTheMergeMethod(t *testing.T) {
 	configured := loadConnections(t, `
 connections:
