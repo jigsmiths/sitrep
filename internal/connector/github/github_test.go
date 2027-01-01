@@ -17,7 +17,7 @@ const answer = `{"data": {
   "viewer": {"login": "me"},
   "mine": {"nodes": [
     {
-      "url": "https://github.com/acme/app/pull/1", "number": 1, "title": "pr 1",
+      "url": "https://github.com/acme/app/pull/1", "number": 1, "title": "pr 1", "headRefName": "fix/login",
       "isDraft": false, "reviewDecision": "CHANGES_REQUESTED", "mergeable": "CONFLICTING",
       "repository": {"nameWithOwner": "acme/app"},
       "author": {"login": "me", "__typename": "User"},
@@ -66,10 +66,11 @@ func TestReviewsTranslatesPullRequests(t *testing.T) {
 		Authored: []source.Review{
 			{
 				URL: "https://github.com/acme/app/pull/1", Key: "app#1", Repo: "acme/app", Number: 1, Title: "pr 1",
-				Author:   "me",
-				Decision: source.DecisionChangesRequested,
-				Checks:   source.ChecksFailing,
-				Merge:    source.MergeConflicting,
+				HeadBranch: "fix/login",
+				Author:     "me",
+				Decision:   source.DecisionChangesRequested,
+				Checks:     source.ChecksFailing,
+				Merge:      source.MergeConflicting,
 				Threads: []source.Thread{
 					{Last: source.Comment{Author: "alice", Body: "rename this", URL: "https://github.com/acme/app/pull/1#r1"}},
 					{Resolved: true, Last: source.Comment{Author: "me", Body: "done", URL: "https://github.com/acme/app/pull/1#r2", Mine: true}},

@@ -26,6 +26,9 @@ type Options struct {
 	Diff            func(ctx context.Context, r source.Review) (string, error)
 	EnableAutoMerge func(ctx context.Context, r source.Review) error
 
+	Keys       config.Keys
+	RunCommand func(command string, rowEnv []string, done func(error) tea.Msg) tea.Cmd
+
 	Now      func() time.Time
 	Refresh  time.Duration
 	Titles   []string         // shown before the first snapshot
@@ -53,6 +56,7 @@ const (
 type Model struct {
 	ctx     context.Context
 	options Options
+	keys    map[string]config.Action
 	styles  styles
 	width   int
 	height  int
@@ -90,6 +94,7 @@ func New(ctx context.Context, options Options) Model {
 	return Model{
 		ctx:         ctx,
 		options:     options,
+		keys:        actionKeys(options.Keys),
 		styles:      newStyles(true),
 		snapshot:    board.Snapshot{Tabs: tabs},
 		cursors:     make([]cursor, len(tabs)),
@@ -159,6 +164,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.phase = refreshing
 			return m, m.load()
 		}
+	case commandDoneMsg:
+		if msg.err != nil {
+			m.notice = fmt.Sprintf("%s failed: %v", msg.name, msg.err)
+			return m, nil
+		}
+		m.notice = msg.name + " is done"
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	}
@@ -169,14 +180,14 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.notice = ""
 	name := msg.String()
 	switch {
-	case name == "ctrl+c":
+	case name == config.KeyInterrupt:
 		return m, tea.Quit
 	case m.mode == reading:
 		m.onReaderKey(name)
 		return m, nil
 	case m.mode == confirmingAutoMerge:
 		m.mode = browsing
-		if name != "y" {
+		if name != config.KeyConfirm {
 			m.notice = "Auto-merge is not enabled for " + m.toMerge.Key
 			return m, nil
 		}
@@ -187,71 +198,82 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	row, onRow := m.selected()
 	switch name {
-	case "q":
+	case config.KeyQuit:
 		return m, tea.Quit
-	case "j", "down":
+	case config.KeyFilter:
+		m.typingFilter = true
+		return m, nil
+	case config.KeyLeave:
+		m.filter = ""
+		m.restoreCursors()
+		return m, nil
+	}
+
+	row, onRow := m.selected()
+	if command, configured := m.options.Keys.Commands[name]; configured {
+		return m, m.options.RunCommand(command.Text, rowEnvironment(row, onRow), func(err error) tea.Msg {
+			return commandDoneMsg{command.Name, err}
+		})
+	}
+	action := m.keys[name]
+	switch action {
+	case config.ActionDown:
 		m.moveTo(m.index() + 1)
-	case "k", "up":
+	case config.ActionUp:
 		m.moveTo(m.index() - 1)
-	case "g", "home":
+	case config.ActionTop:
 		m.moveTo(0)
-	case "G", "end":
+	case config.ActionBottom:
 		m.moveTo(len(m.visible(m.tab)) - 1)
-	case "tab", "right":
+	case config.ActionNextTab:
 		m.switchTab(1)
-	case "shift+tab", "left":
+	case config.ActionPreviousTab:
 		m.switchTab(-1)
-	case "r":
+	case config.ActionRefreshTab:
 		if m.phase == idle && m.tab < len(m.snapshot.Tabs) {
 			m.phase, m.refreshingTab = refreshingOneTab, m.tab
 			return m, m.loadTab(m.tab)
 		}
-	case "R":
+	case config.ActionRefreshAll:
 		if m.phase == idle {
 			m.phase = refreshingOnRequest
 			return m, m.load()
 		}
-	case "/":
-		m.typingFilter = true
-	case "esc":
-		m.filter = ""
-		m.restoreCursors()
-	case "P":
+	case config.ActionTogglePreview:
 		m.showPreview = !m.showPreview
 		m.scroll()
-	case "enter":
+	case config.ActionOpen:
 		if onRow {
 			return m.follow(row, row.OpenURL, "link")
 		}
-	case "p":
+	case config.ActionOpenReview:
 		if onRow {
 			return m.follow(row, row.Review.URL, "review")
 		}
-	case "l":
+	case config.ActionOpenTicket:
 		if onRow {
 			return m.follow(row, row.Ticket.URL, "ticket")
 		}
-	case "t", "d", "M":
+	case config.ActionThreads, config.ActionDiff, config.ActionAutoMerge:
 		if onRow {
-			return m.act(name, row)
+			return m.act(action, row)
 		}
 	}
 	return m, nil
 }
 
-func (m Model) act(key string, row attention.Row) (tea.Model, tea.Cmd) {
+func (m Model) act(action config.Action, row attention.Row) (tea.Model, tea.Cmd) {
 	review := row.Review
 	if !row.HasReview() {
 		m.notice = "This row has no review"
 		return m, nil
 	}
-	switch key {
-	case "t":
+	switch action {
+	case config.ActionThreads:
 		m.notice = "Loading the threads of " + review.Key + "…"
 		return m, m.threads(review)
-	case "d":
+	case config.ActionDiff:
 		m.notice = "Loading the diff of " + review.Key + "…"
 		return m, m.diff(review)
 	}
@@ -279,7 +301,7 @@ func (m *Model) onFilterKey(name, text string) {
 	switch name {
 	case "enter":
 		m.typingFilter = false
-	case "esc":
+	case config.KeyLeave:
 		m.typingFilter = false
 		m.filter = ""
 	case "backspace":

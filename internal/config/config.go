@@ -30,6 +30,7 @@ type Config struct {
 	Connections []Connection
 	Refresh     time.Duration
 	Tabs        []Tab
+	Keys        Keys
 }
 
 type TabKind int
@@ -104,6 +105,7 @@ func Load(path string) (Config, []Problem, error) {
 		Connections []yaml.Node `yaml:"connections"`
 		Refresh     yaml.Node   `yaml:"refresh"`
 		Tabs        []yaml.Node `yaml:"tabs"`
+		Keys        yaml.Node   `yaml:"keys"`
 	}
 	if err := yaml.Unmarshal(data, &file); err != nil {
 		return Config{}, nil, fmt.Errorf("cannot parse %s: %s", path, oneLine(err))
@@ -129,6 +131,9 @@ func Load(path string) (Config, []Problem, error) {
 	for i, node := range file.Tabs {
 		cfg.Tabs = append(cfg.Tabs, readTab(node, fmt.Sprintf("tab %d", i+1)))
 	}
+	keys, wrongKeys := readKeys(file.Keys)
+	cfg.Keys = keys
+	problems = append(problems, wrongKeys...)
 
 	used := map[string]bool{}
 	for i, node := range file.Connections {
