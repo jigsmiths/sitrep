@@ -124,6 +124,13 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	updated, cmd := m.update(msg)
+	next := updated.(Model)
+	next.leaveATabThatGotHidden()
+	return next, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -410,7 +417,10 @@ func (m Model) visible(tab int) []attention.Row {
 		return nil
 	}
 	rows := m.snapshot.Tabs[tab].Rows
-	if m.hidesSnoozed(tab) {
+	switch {
+	case m.listsOnlySnoozed(tab):
+		_, rows = m.options.Snoozes.Split(rows, m.options.Now())
+	case m.hidesSnoozed(tab):
 		rows, _ = m.options.Snoozes.Split(rows, m.options.Now())
 	}
 	if m.filter == "" {
@@ -459,7 +469,21 @@ func (m *Model) switchTab(step int) {
 		return
 	}
 	m.leaveRow()
-	m.tab = (m.tab + step + count) % count
+	for range count {
+		m.tab = (m.tab + step + count) % count
+		if !m.isHiddenTab(m.tab) {
+			break
+		}
+	}
+	m.scroll()
+}
+
+func (m *Model) leaveATabThatGotHidden() {
+	if !m.isHiddenTab(m.tab) {
+		return
+	}
+	isAttention := func(tab board.Tab) bool { return tab.Kind == config.TabAttention }
+	m.tab = max(0, slices.IndexFunc(m.snapshot.Tabs, isAttention))
 	m.scroll()
 }
 

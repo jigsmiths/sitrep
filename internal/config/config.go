@@ -42,9 +42,12 @@ const (
 	TabMine    // the user's own open reviews, from every connection
 	TabReviews // one connection's answer to Filters
 	TabTickets
+	TabSnoozed
 )
 
-var tabKinds = map[string]TabKind{"attention": TabAttention, "mine": TabMine, "reviews": TabReviews, "tickets": TabTickets}
+var tabKinds = map[string]TabKind{
+	"attention": TabAttention, "mine": TabMine, "reviews": TabReviews, "tickets": TabTickets, "snoozed": TabSnoozed,
+}
 
 type Tab struct {
 	Title      string

@@ -88,7 +88,7 @@ func (b Board) LoadTab(ctx context.Context, previous Snapshot, tab int) Snapshot
 }
 
 func showsConnectionLists(kind config.TabKind) bool {
-	return kind == config.TabAttention || kind == config.TabMine || kind == config.TabTickets
+	return kind == config.TabAttention || kind == config.TabMine || kind == config.TabTickets || kind == config.TabSnoozed
 }
 
 func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Snapshot {
@@ -165,7 +165,7 @@ func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Sn
 		switch configured.Kind {
 		case config.TabInvalid:
 			tab.Problem = configured.Problem
-		case config.TabAttention:
+		case config.TabAttention, config.TabSnoozed:
 			tab.Rows, tab.Taken = rows, snapshot.listsTaken
 		case config.TabTickets:
 			tab.Rows, tab.Taken = attention.AssignedTickets(merged.Reviews, merged.Tickets), snapshot.listsTaken
