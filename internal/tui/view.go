@@ -40,8 +40,6 @@ const (
 	tableWidthForReasons = 80
 )
 
-const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · s snooze · S snoozed · / filter · r refresh tab · R refresh all · P preview · q quit"
-
 type layout struct {
 	footer        []string
 	tableWidth    int
@@ -312,14 +310,15 @@ func (m Model) footer() []string {
 		return append(lines, m.styles.mark.Render(question), m.styles.mark.Render(snoozeChoices))
 	}
 
-	left, status := m.styles.faint.Render(help), m.status()
+	status := m.status()
+	room := m.width - lipgloss.Width(status) - len(gap)
+	left := m.styles.faint.Render(m.bottomHelp(room))
 	switch {
 	case m.mode == confirmingAutoMerge:
 		left = m.styles.mark.Render("Enable auto-merge for " + m.toMerge.Key + "? y enables it, any other key cancels")
 	case m.typingFilter:
 		left = "/ " + m.filter + "█" + m.styles.faint.Render("   enter keep · esc clear")
 	}
-	room := m.width - lipgloss.Width(status) - len(gap)
 	if room < lipgloss.Width("/ █") {
 		return append(lines, ansi.Truncate(left, m.width, "…"))
 	}

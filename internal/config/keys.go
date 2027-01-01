@@ -69,9 +69,10 @@ const (
 	KeyFilter    = "/"
 	KeyLeave     = "esc"
 	KeyConfirm   = "y"
+	KeyHelp      = "?"
 )
 
-var reservedKeys = []string{KeyQuit, KeyInterrupt, KeyFilter, KeyLeave, KeyConfirm}
+var reservedKeys = []string{KeyQuit, KeyInterrupt, KeyFilter, KeyLeave, KeyConfirm, KeyHelp}
 
 func ReservedKey(key string) bool {
 	return slices.Contains(reservedKeys, key)
