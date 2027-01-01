@@ -78,6 +78,7 @@ func TestAKeyRunsACommandWithTheRowInItsEnvironment(t *testing.T) {
 	h.press("w")
 
 	want := []string{
+		"SITREP_KEY=app#1",
 		"SITREP_REPO=acme/app",
 		"SITREP_NUMBER=1",
 		"SITREP_BRANCH=fix/$(rm -rf ~)",
