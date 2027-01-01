@@ -286,7 +286,8 @@ alerts:
 | --- | --- |
 | `connection` | The name of a connection. Its data decides when this entry alerts. |
 | `states` | Alert only for a reason in one of these [states](#states), in lower case. Without it every state alerts. |
-| `command` | A shell command to run in place of the alert of the system. |
+| `show` | Who shows the alert, `system` or `terminal`. Without it the system does. |
+| `command` | A shell command to run in place of an alert that sitrep shows. Not together with `show`. |
 
 - After a refresh, a row in the `attention` tab alerts when it needs something that it did not need before,
   such as a new comment. A row that is new alerts too.
@@ -300,7 +301,26 @@ sitrep shows the alert with `osascript` on macOS and with `notify-send` on Linux
 argument of that command and never part of a script.
 
 A click on that alert does not lead to the row. On macOS it opens Script Editor, because `osascript` sends the
-alert, and on Linux it does nothing. For a click that does something, give the entry a `command`.
+alert, and on Linux it does nothing. For a click that leads back to sitrep, use `show: terminal`.
+
+#### Alerts that the terminal shows
+
+```yaml
+alerts:
+  - connection: work-linear
+    show: terminal
+```
+
+With `show: terminal` sitrep writes the `OSC 9` sequence, and the terminal that sitrep runs in shows the alert.
+iTerm2, Ghostty, kitty, WezTerm and Rex show it. A terminal that does not know the sequence shows nothing, so
+try one alert before you rely on it.
+
+- A click on the alert brings the terminal to the front. Rex also shows the tab that sitrep runs in.
+- When sitrep's pane gets focus after such an alert, sitrep goes to the `attention` tab, clears the filter and
+  puts the cursor on the alert's row. For an alert that counts several rows it only goes to the tab.
+- The terminal does not say which alert you clicked. After several alerts, sitrep goes to the row of the newest.
+- An alert that comes while sitrep's pane has focus does not move the cursor.
+- sitrep removes control characters from the text, so a title cannot end the sequence and start another one.
 
 A `command` runs in your `$SHELL` in the background, for 10 seconds at most. It gets the alert in these
 variables, and for an alert about one row also the row's variables from [Keys](#keys):

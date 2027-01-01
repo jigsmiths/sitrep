@@ -7,6 +7,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/config"
@@ -91,6 +94,28 @@ func summary(alerts []Alert) Notice {
 	}
 	notice.Body = strings.Join(keys, ", ")
 	return notice
+}
+
+const lineBreakInTerminal = " · "
+
+func TerminalSequence(notice Notice) string {
+	body := strings.ReplaceAll(notice.Body, "\n", lineBreakInTerminal)
+	return ansi.Notify(safeInsideASequence(notice.Title) + ": " + safeInsideASequence(body))
+}
+
+// A control character from a service could end the sequence and start another, and ";" separates its fields.
+func safeInsideASequence(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		case r == ';':
+			return ','
+		}
+		return r
+	}, strings.ToValidUTF8(text, ""))
 }
 
 func Send(notice Notice) error {

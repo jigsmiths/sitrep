@@ -88,6 +88,8 @@ type Model struct {
 	notice       string // the answer to the last key, until the next key
 
 	needsOfAwakeAttentionRows alert.NeedsByRowID
+	paneFocus                 paneFocus
+	terminalAlertsWhileAway   []alert.Notice
 
 	seen    map[string]string // each row's state and reasons in the snapshot, by row id
 	changed map[string]bool   // rows that differ from the snapshot before, until the cursor has left them
@@ -151,6 +153,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.notice = "An alert could not be sent: " + msg.err.Error()
 		}
+	case tea.BlurMsg:
+		m.onBlur()
+	case tea.FocusMsg:
+		m.onFocus()
 	case openedMsg:
 		if msg.err != nil {
 			m.notice = "Cannot open the link: " + msg.err.Error()

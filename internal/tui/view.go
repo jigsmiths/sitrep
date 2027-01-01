@@ -74,6 +74,7 @@ func (m Model) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
 	view.WindowTitle = "sitrep"
+	view.ReportFocus = m.showsAlertsInTheTerminal()
 	return view
 }
 
