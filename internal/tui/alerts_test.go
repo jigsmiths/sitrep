@@ -321,6 +321,27 @@ func TestComingBackAfterASummaryAlertGoesToTheAttentionTab(t *testing.T) {
 	}
 }
 
+func TestAConnectionThatFailedSendsNoAlertsInTheRefreshWhereItAnswersAgain(t *testing.T) {
+	withoutCode := attentionOf(waitingTicket)
+	withoutCode.Problems = []config.Problem{{Connection: "code", Message: "no answer in time"}}
+	conflicting := needing(reviewRow(attention.Fix, "app#1", "fix the login page", "conflicts"), "code")
+	h, sent := startWithAlerts(t, []config.Alert{alertFor("code"), alertFor("work")},
+		withoutCode,
+		attentionOf(repliedTicket, failingReview),
+		attentionOf(repliedTicket, conflicting),
+	)
+
+	h.press("R")
+	if got := titles(sent.notices); !slices.Equal(got, []string{"REPLY T-7"}) {
+		t.Fatalf("notices: got %q, want only the ticket's reply, because code answered for the first time", got)
+	}
+
+	h.press("R")
+	if got := titles(sent.notices); !slices.Equal(got, []string{"REPLY T-7", "FIX app#1"}) {
+		t.Errorf("notices: got %q, want the review's change too once code had answered before", got)
+	}
+}
+
 func TestWithoutEntriesNothingAlerts(t *testing.T) {
 	h, sent := startWithAlerts(t, nil, attentionOf(waitingTicket), attentionOf(repliedTicket))
 

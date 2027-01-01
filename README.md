@@ -294,6 +294,7 @@ alerts:
 - A row that joins a ticket and a pull request alerts under the connection that the new reason comes from. A
   comment on the ticket alerts under the ticket's connection, and a failing check under the pull request's.
 - The first load sends no alerts, and a snoozed row sends none. When a snoozed row comes back, it alerts.
+- A connection that failed sends no alerts in the refresh where it answers again.
 - More than 3 alerts from one entry in one refresh become one alert that counts the rows.
 - A wrong entry is skipped and named at the bottom of the view. So is an alert that cannot be sent.
 

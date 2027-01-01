@@ -87,9 +87,10 @@ type Model struct {
 	showSnoozed  bool
 	notice       string // the answer to the last key, until the next key
 
-	needsOfAwakeAttentionRows alert.NeedsByRowID
-	paneFocus                 paneFocus
-	terminalAlertsWhileAway   []alert.Notice
+	needsOfAwakeAttentionRows     alert.NeedsByRowID
+	connectionsThatFailedLastTime []string
+	paneFocus                     paneFocus
+	terminalAlertsWhileAway       []alert.Notice
 
 	seen    map[string]string // each row's state and reasons in the snapshot, by row id
 	changed map[string]bool   // rows that differ from the snapshot before, until the cursor has left them
