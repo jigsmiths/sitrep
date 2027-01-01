@@ -36,6 +36,8 @@ var defaultKeys = map[string]config.Action{
 	"t":         config.ActionThreads,
 	"d":         config.ActionDiff,
 	"M":         config.ActionAutoMerge,
+	"s":         config.ActionSnooze,
+	"S":         config.ActionShowSnoozed,
 }
 
 func actionKeys(configured config.Keys) map[string]config.Action {

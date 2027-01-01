@@ -136,6 +136,9 @@ func TestLoadBuildsEveryTab(t *testing.T) {
 		if got := summary(tab.Rows); !slices.Equal(got, w.rows) {
 			t.Errorf("tab %q rows:\n got %q\nwant %q", w.title, got, w.rows)
 		}
+		if tab.Kind != b.Tabs[i].Kind {
+			t.Errorf("tab %q kind: got %v, want %v", w.title, tab.Kind, b.Tabs[i].Kind)
+		}
 	}
 	if joined := snapshot.Tabs[3].Rows[0]; !joined.HasTicket() || joined.Ticket.Key != "T-1" {
 		t.Errorf("the open tab's approved row: got %+v, want it joined to ticket T-1", joined)

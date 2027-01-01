@@ -29,6 +29,8 @@ const (
 	ActionThreads
 	ActionDiff
 	ActionAutoMerge
+	ActionSnooze
+	ActionShowSnoozed
 )
 
 var actions = map[string]Action{
@@ -47,6 +49,8 @@ var actions = map[string]Action{
 	"threads":        ActionThreads,
 	"diff":           ActionDiff,
 	"auto_merge":     ActionAutoMerge,
+	"snooze":         ActionSnooze,
+	"show_snoozed":   ActionShowSnoozed,
 }
 
 func ActionNames() []string {

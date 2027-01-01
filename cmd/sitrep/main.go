@@ -19,6 +19,7 @@ import (
 	"github.com/jigsmiths/sitrep/internal/config"
 	"github.com/jigsmiths/sitrep/internal/connector"
 	"github.com/jigsmiths/sitrep/internal/plain"
+	"github.com/jigsmiths/sitrep/internal/snooze"
 	"github.com/jigsmiths/sitrep/internal/tui"
 )
 
@@ -139,8 +140,23 @@ func (a app) run(ctx context.Context, args []string) int {
 	return a.interactive(ctx, cfg, problems)
 }
 
+func openSnoozes(now time.Time) (*snooze.Set, []config.Problem) {
+	path, err := snooze.DefaultPath()
+	if err != nil {
+		message := fmt.Sprintf("cannot find the state folder, so a snooze ends when sitrep stops: %v", err)
+		return snooze.InMemory(), []config.Problem{{Connection: "snoozes", Message: message}}
+	}
+	snoozes, err := snooze.Load(path, now)
+	if err != nil {
+		message := fmt.Sprintf("cannot read the snoozes, so no row is snoozed: %v", err)
+		return snooze.Empty(path), []config.Problem{{Connection: "snoozes", Message: message}}
+	}
+	return snoozes, nil
+}
+
 func (a app) interactive(ctx context.Context, cfg config.Config, problems []config.Problem) int {
 	connections, unopened := a.open(cfg.Connections)
+	snoozes, unread := openSnoozes(time.Now())
 	tabs := board.Board{Connections: connections, Tabs: cfg.Tabs, Now: time.Now}
 	titles := make([]string, len(cfg.Tabs))
 	for i, tab := range cfg.Tabs {
@@ -158,10 +174,12 @@ func (a app) interactive(ctx context.Context, cfg config.Config, problems []conf
 		Keys:       cfg.Keys,
 		RunCommand: tui.RunInShell,
 
+		Snoozes: snoozes,
+
 		Now:      time.Now,
 		Refresh:  cfg.Refresh,
 		Titles:   titles,
-		Problems: slices.Concat(problems, unopened),
+		Problems: slices.Concat(problems, unopened, unread),
 	})
 	if err := a.view(ctx, model); err != nil {
 		write(a.stderr, fmt.Sprintf("sitrep: the view stopped: %v\n", err))
@@ -173,13 +191,23 @@ func (a app) interactive(ctx context.Context, cfg config.Config, problems []conf
 func (a app) plain(ctx context.Context, cfg config.Config, problems []config.Problem) int {
 	connections, unopened := a.open(cfg.Connections)
 	result := connector.FetchAll(ctx, connections)
+	now := time.Now()
+	snoozes, unread := openSnoozes(now)
 
-	for _, problem := range slices.Concat(problems, unopened, result.Problems) {
+	for _, problem := range slices.Concat(problems, unopened, unread, result.Problems) {
 		write(a.stderr, problem.String()+"\n")
 	}
-	if err := plain.Write(a.stdout, attention.Rows(result.Reviews, result.Tickets), a.paint); err != nil {
+	awake, snoozed := snoozes.Split(attention.Rows(result.Reviews, result.Tickets), now)
+	if err := plain.Write(a.stdout, awake, a.paint); err != nil {
 		write(a.stderr, fmt.Sprintf("sitrep: %v\n", err))
 		return exitFailed
+	}
+	switch len(snoozed) {
+	case 0:
+	case 1:
+		write(a.stderr, "1 row is snoozed\n")
+	default:
+		write(a.stderr, fmt.Sprintf("%d rows are snoozed\n", len(snoozed)))
 	}
 	if result.Healthy == 0 {
 		return exitFailed
