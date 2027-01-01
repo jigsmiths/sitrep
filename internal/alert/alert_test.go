@@ -127,6 +127,26 @@ func TestNoticesSumUpMoreRowsThanTheLimit(t *testing.T) {
 	}
 }
 
+func TestTheTerminalSequenceHoldsTheNoticeOnOneLine(t *testing.T) {
+	notice := Notice{Title: "REPLY T-1", Body: "comment from alice\nfix the login page"}
+
+	got := TerminalSequence(notice)
+
+	if want := "\x1b]9;REPLY T-1: comment from alice · fix the login page\x07"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTextOfANoticeCannotEndTheTerminalSequence(t *testing.T) {
+	notice := Notice{Title: "REPLY app#1\x07\x1b]52;c;aWQ=\x07", Body: "a\x1b\\b\u009cc;d\te"}
+
+	got := TerminalSequence(notice)
+
+	if want := "\x1b]9;REPLY app#1]52,c,aWQ=: a\\bc,d e\x07"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestTheSystemNotifierGetsTheTextAsArgumentsNotAsScript(t *testing.T) {
 	notice := Notice{Title: `REPLY app#1"; do shell script "id`, Body: "$(id)\n`id`"}
 

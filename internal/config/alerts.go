@@ -15,6 +15,12 @@ type AlertDelivery int
 const (
 	AlertBySystem AlertDelivery = iota
 	AlertByCommand
+	AlertByTerminal
+)
+
+const (
+	showBySystem   = "system"
+	showByTerminal = "terminal"
 )
 
 type Alert struct {
@@ -50,6 +56,7 @@ func readAlert(node yaml.Node, connections []string) (Alert, error) {
 		Connection string   `yaml:"connection"`
 		States     []string `yaml:"states"`
 		Command    string   `yaml:"command"`
+		Show       string   `yaml:"show"`
 	}
 	if err := node.Decode(&entry); err != nil {
 		return Alert{}, fmt.Errorf("the entry is not an alert: give it a connection")
@@ -63,8 +70,16 @@ func readAlert(node yaml.Node, connections []string) (Alert, error) {
 	}
 
 	alert := Alert{Connection: entry.Connection}
-	if command := strings.TrimSpace(entry.Command); command != "" {
+	command := strings.TrimSpace(entry.Command)
+	switch {
+	case command != "" && entry.Show != "":
+		return Alert{}, fmt.Errorf("the entry has both show and command, so it is skipped: keep one of them")
+	case command != "":
 		alert.Delivery, alert.Command = AlertByCommand, command
+	case entry.Show == showByTerminal:
+		alert.Delivery = AlertByTerminal
+	case entry.Show != "" && entry.Show != showBySystem:
+		return Alert{}, fmt.Errorf("unknown show %q, so this entry is skipped: use %s or %s", entry.Show, showBySystem, showByTerminal)
 	}
 	if len(entry.States) == 0 {
 		alert.States = attention.States()

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/jigsmiths/sitrep/internal/alert"
+	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
 )
@@ -19,6 +20,14 @@ type alertsSentMsg struct{ err error }
 var alertVariables = []string{"ALERT_TITLE", "ALERT_BODY", "STATE", "REASON", "TITLE"}
 
 const alertCommandTimeout = 10 * time.Second
+
+type paneFocus int
+
+const (
+	paneFocusNotReported paneFocus = iota
+	paneFocused
+	paneBlurred
+)
 
 type loadKind int
 
@@ -40,6 +49,7 @@ func (m *Model) announce(kind loadKind) tea.Cmd {
 	}
 
 	var sends []func() error
+	var toTerminal []tea.Cmd
 	notify, run := m.options.Notify, m.options.RunAlertCommand
 	for _, rule := range m.options.Alerts {
 		for _, notice := range alert.Notices(alert.Choose(rule, before, awake)) {
@@ -48,19 +58,67 @@ func (m *Model) announce(kind loadKind) tea.Cmd {
 				sends = append(sends, func() error { return notify(notice) })
 			case config.AlertByCommand:
 				sends = append(sends, func() error { return run(rule.Command, alertEnvironment(notice)) })
+			case config.AlertByTerminal:
+				toTerminal = append(toTerminal, tea.Raw(alert.TerminalSequence(notice)))
+				if m.paneFocus != paneFocused {
+					m.terminalAlertsWhileAway = append(m.terminalAlertsWhileAway, notice)
+				}
 			}
 		}
 	}
 	if len(sends) == 0 {
-		return nil
+		return tea.Batch(toTerminal...)
 	}
-	return func() tea.Msg {
+	return tea.Batch(append(toTerminal, func() tea.Msg {
 		var failed error
 		for _, send := range sends {
 			failed = cmp.Or(failed, send())
 		}
 		return alertsSentMsg{failed}
+	})...)
+}
+
+func (m Model) showsAlertsInTheTerminal() bool {
+	return slices.ContainsFunc(m.options.Alerts, func(rule config.Alert) bool { return rule.Delivery == config.AlertByTerminal })
+}
+
+func (m *Model) onBlur() {
+	paneWasInFrontUntilNow := m.paneFocus == paneFocusNotReported
+	if paneWasInFrontUntilNow {
+		m.terminalAlertsWhileAway = nil
 	}
+	m.paneFocus = paneBlurred
+}
+
+// A click on a terminal alert gives the pane focus, and does not say which alert it was.
+func (m *Model) onFocus() {
+	m.paneFocus = paneFocused
+	if len(m.terminalAlertsWhileAway) == 0 {
+		return
+	}
+	newest := m.terminalAlertsWhileAway[len(m.terminalAlertsWhileAway)-1]
+	m.terminalAlertsWhileAway = nil
+	m.goToRowOf(newest)
+}
+
+func (m *Model) goToRowOf(notice alert.Notice) {
+	at := slices.IndexFunc(m.snapshot.Tabs, func(tab board.Tab) bool { return tab.Kind == config.TabAttention })
+	if at < 0 {
+		return
+	}
+	m.leaveRow()
+	m.mode, m.typingFilter, m.filter, m.tab, m.notice = browsing, false, "", at, ""
+	m.restoreCursors()
+	if notice.Kind != alert.AboutOneRow {
+		return
+	}
+	row := notice.Rows[0]
+	index := slices.IndexFunc(m.visible(at), func(visible attention.Row) bool { return visible.ID() == row.ID() })
+	if index < 0 {
+		m.notice = row.Key + " is no longer in this tab"
+		return
+	}
+	m.moveTo(index)
 }
 
 func alertEnvironment(notice alert.Notice) []string {

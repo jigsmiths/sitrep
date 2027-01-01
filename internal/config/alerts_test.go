@@ -43,6 +43,41 @@ alerts:
 	}
 }
 
+func TestLoadReadsHowAnAlertIsShown(t *testing.T) {
+	path := writeConfig(t, twoConnections+`
+alerts:
+  - connection: work
+    show: terminal
+  - connection: code
+    show: system
+  - connection: code
+    show: popup
+  - connection: code
+    show: terminal
+    command: notify
+`)
+	cfg, problems, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cfg.Alerts) != 2 || cfg.Alerts[0].Delivery != AlertByTerminal || cfg.Alerts[1].Delivery != AlertBySystem {
+		t.Errorf("alerts: got %+v, want one by the terminal and one by the system", cfg.Alerts)
+	}
+	want := []string{
+		`!  alert 3: unknown show "popup", so this entry is skipped: use system or terminal`,
+		"!  alert 4: the entry has both show and command, so it is skipped: keep one of them",
+	}
+	if len(problems) != len(want) {
+		t.Fatalf("got %d problems, want %d: %v", len(problems), len(want), problems)
+	}
+	for i, w := range want {
+		if got := problems[i].String(); got != w {
+			t.Errorf("problem %d:\n got %s\nwant %s", i+1, got, w)
+		}
+	}
+}
+
 func TestLoadWithoutAlertsHasNone(t *testing.T) {
 	cfg, problems, err := Load(writeConfig(t, twoConnections))
 	if err != nil || len(problems) != 0 || len(cfg.Alerts) != 0 {

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +31,7 @@ type harness struct {
 	openErr      error
 	quit         bool
 	clockAdvance time.Duration
+	rawOutput    []string
 
 	discussions []source.Discussion
 	diff        string
@@ -114,6 +116,8 @@ func (h *harness) run(cmd tea.Cmd) {
 		// A tick fed back would start the next tick, without end.
 	case tea.QuitMsg:
 		h.quit = true
+	case tea.RawMsg:
+		h.rawOutput = append(h.rawOutput, fmt.Sprint(msg.Msg))
 	default:
 		h.send(msg)
 	}

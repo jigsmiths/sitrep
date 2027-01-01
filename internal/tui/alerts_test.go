@@ -179,6 +179,148 @@ func TestRunAlertCommandGivesTheCommandItsVariablesAndReportsAFailure(t *testing
 	}
 }
 
+func startWithATerminalAlert(t *testing.T, snapshots ...board.Snapshot) *harness {
+	t.Helper()
+	byTerminal := alertFor("work")
+	byTerminal.Delivery = config.AlertByTerminal
+	h, _ := startWithAlerts(t, []config.Alert{byTerminal}, snapshots...)
+	return h
+}
+
+func withOtherTab(attentionRows ...attention.Row) board.Snapshot {
+	snapshot := attentionOf(attentionRows...)
+	snapshot.Tabs = append(snapshot.Tabs, tab("Mine", failingReview))
+	return snapshot
+}
+
+func TestAnEntryShownByTheTerminalWritesTheSequenceAndAsksForFocusReports(t *testing.T) {
+	h := startWithATerminalAlert(t, attentionOf(waitingTicket), attentionOf(repliedTicket))
+	if !h.model.View().ReportFocus {
+		t.Error("the view does not ask for focus reports")
+	}
+
+	h.press("R")
+
+	want := []string{"\x1b]9;REPLY T-7: comment from alice · export the report\x07"}
+	if !slices.Equal(h.rawOutput, want) {
+		t.Errorf("raw output: got %q, want %q", h.rawOutput, want)
+	}
+}
+
+func TestWithoutATerminalEntryTheViewDoesNotAskForFocusReports(t *testing.T) {
+	h, _ := startWithAlerts(t, []config.Alert{alertFor("work")}, attentionOf(waitingTicket))
+
+	if h.model.View().ReportFocus {
+		t.Error("the view asks for focus reports")
+	}
+}
+
+func TestComingBackAfterATerminalAlertGoesToItsRow(t *testing.T) {
+	h := startWithATerminalAlert(t,
+		withOtherTab(failingReview, waitingTicket),
+		withOtherTab(failingReview, repliedTicket),
+	)
+	h.press("tab", "/", "l", "o", "g", "i", "n", "enter", "?")
+	h.send(tea.BlurMsg{})
+	h.send(tickMsg{})
+
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 0 || h.model.mode != browsing || h.model.filter != "" || h.selectedKey() != "T-7" {
+		t.Fatalf("got tab %d, mode %v, filter %q and row %q, want the attention tab on T-7 without filter or help",
+			h.model.tab, h.model.mode, h.model.filter, h.selectedKey())
+	}
+
+	h.press("tab")
+	h.send(tea.BlurMsg{})
+	h.send(tea.FocusMsg{})
+	if h.model.tab != 1 {
+		t.Errorf("coming back a second time moved to tab %d, want the view left alone", h.model.tab)
+	}
+}
+
+func TestASitrepThatStartedInTheBackgroundAlsoGoesToTheRow(t *testing.T) {
+	h := startWithATerminalAlert(t,
+		withOtherTab(failingReview, waitingTicket),
+		withOtherTab(failingReview, repliedTicket),
+	)
+	h.press("tab", "R")
+
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 0 || h.selectedKey() != "T-7" {
+		t.Errorf("got tab %d and row %q, want the attention tab on T-7", h.model.tab, h.selectedKey())
+	}
+}
+
+func TestAnAlertBeforeTheFirstFocusReportOfAPaneInFrontLeavesTheCursor(t *testing.T) {
+	h := startWithATerminalAlert(t,
+		withOtherTab(failingReview, waitingTicket),
+		withOtherTab(failingReview, repliedTicket),
+	)
+	h.press("tab", "R")
+
+	h.send(tea.BlurMsg{})
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 1 {
+		t.Errorf("got tab %d, want the view left alone", h.model.tab)
+	}
+}
+
+func TestAnAlertWhileSitrepHasFocusLeavesTheCursor(t *testing.T) {
+	h := startWithATerminalAlert(t,
+		withOtherTab(failingReview, waitingTicket),
+		withOtherTab(failingReview, repliedTicket),
+	)
+	h.send(tea.FocusMsg{})
+	h.press("tab", "R")
+	if len(h.rawOutput) != 1 {
+		t.Fatalf("got %d terminal alerts, want 1", len(h.rawOutput))
+	}
+
+	h.send(tea.BlurMsg{})
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 1 {
+		t.Errorf("got tab %d, want the view left alone", h.model.tab)
+	}
+}
+
+func TestComingBackAfterAnAlertWhoseRowIsGoneSaysSo(t *testing.T) {
+	h := startWithATerminalAlert(t,
+		withOtherTab(failingReview, waitingTicket),
+		withOtherTab(failingReview, repliedTicket),
+		withOtherTab(failingReview),
+	)
+	h.press("tab")
+	h.send(tea.BlurMsg{})
+	h.press("R", "R")
+
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 0 || !strings.Contains(h.screen(), "T-7 is no longer in this tab") {
+		t.Errorf("got tab %d and screen:\n%s", h.model.tab, h.screen())
+	}
+}
+
+func TestComingBackAfterASummaryAlertGoesToTheAttentionTab(t *testing.T) {
+	var fresh []attention.Row
+	for _, key := range []string{"T-1", "T-2", "T-3", "T-4"} {
+		fresh = append(fresh, needing(ticketRow(attention.Waiting, key, "title", "In Progress"), "work"))
+	}
+	h := startWithATerminalAlert(t, withOtherTab(failingReview), withOtherTab(append(fresh, failingReview)...))
+	h.press("tab")
+	h.send(tea.BlurMsg{})
+	h.press("R")
+
+	h.send(tea.FocusMsg{})
+
+	if h.model.tab != 0 || h.model.notice != "" {
+		t.Errorf("got tab %d and notice %q, want the attention tab", h.model.tab, h.model.notice)
+	}
+}
+
 func TestWithoutEntriesNothingAlerts(t *testing.T) {
 	h, sent := startWithAlerts(t, nil, attentionOf(waitingTicket), attentionOf(repliedTicket))
 
