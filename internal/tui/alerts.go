@@ -42,8 +42,12 @@ func (m *Model) announce(kind loadKind) tea.Cmd {
 		return nil
 	}
 	awake, _ := m.options.Snoozes.Split(m.snapshot.Tabs[at].Rows, m.options.Now())
-	before := m.needsOfAwakeAttentionRows
+	before, failedBefore := m.needsOfAwakeAttentionRows, m.connectionsThatFailedLastTime
 	m.needsOfAwakeAttentionRows = alert.Seen(awake)
+	m.connectionsThatFailedLastTime = nil
+	for _, problem := range m.snapshot.Problems {
+		m.connectionsThatFailedLastTime = append(m.connectionsThatFailedLastTime, problem.Connection)
+	}
 	if kind == firstSnapshot {
 		return nil
 	}
@@ -52,6 +56,10 @@ func (m *Model) announce(kind loadKind) tea.Cmd {
 	var toTerminal []tea.Cmd
 	notify, run := m.options.Notify, m.options.RunAlertCommand
 	for _, rule := range m.options.Alerts {
+		everyRowWouldCountAsNew := slices.Contains(failedBefore, rule.Connection)
+		if everyRowWouldCountAsNew {
+			continue
+		}
 		for _, notice := range alert.Notices(alert.Choose(rule, before, awake)) {
 			switch rule.Delivery {
 			case config.AlertBySystem:
