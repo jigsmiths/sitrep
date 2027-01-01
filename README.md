@@ -55,7 +55,11 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 | `r` | Refresh the tab you are on. For a `reviews` tab that is one search. `attention`, `mine` and `tickets` tabs share one fetch, so they refresh together. |
 | `R` | Refresh every tab. After `r` or `R` the view says how many rows changed. |
 | `P` | Show or hide the preview. |
+| `?` | Show every key and what it does, with the keys and commands from your config. |
 | `q` | Quit. |
+
+The bottom line names the keys too: your own commands first, then the actions with the keys they have now. On
+a narrow terminal it leaves out the last entries and always ends with `? help`.
 
 Every connection and tab refreshes together, every `refresh` of the config. The cursor stays on its row. A
 row that is new, or whose state or reasons changed, has a `•` until the cursor has left it.
@@ -204,7 +208,7 @@ The actions are `down`, `up`, `top`, `bottom`, `next_tab`, `previous_tab`, `refr
 `show_snoozed`.
 
 - An action keeps its usual key too. To free that key, give it to another entry.
-- `q`, `/`, `esc`, `y` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen, or the `h`, `d` and `w` of the snooze question.
+- `q`, `/`, `esc`, `y`, `?` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen, or the `h`, `d` and `w` of the snooze question.
 - A wrong entry is skipped and named at the bottom of the view. The other entries still work.
 
 A command runs in your `$SHELL` with the terminal to itself, and sitrep comes back when it ends. The row under

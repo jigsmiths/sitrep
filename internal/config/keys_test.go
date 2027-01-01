@@ -56,6 +56,8 @@ keys:
     command: echo taken
   - key: z
     action: diff
+  - key: "?"
+    action: diff
 `)
 	cfg, problems, err := Load(path)
 	if err != nil {
@@ -78,6 +80,7 @@ keys:
 		`!  key 8: the key "esc" cannot change: use another key`,
 		"!  key 9: the entry is not a key: give it a key and an action or a command",
 		`!  key 10: the key "o" is already taken by key 1, so this entry is skipped: give it its own key`,
+		`!  key 12: the key "?" cannot change: use another key`,
 	}
 	if len(problems) != len(wantProblems) {
 		t.Fatalf("got %d problems, want %d: %v", len(problems), len(wantProblems), problems)

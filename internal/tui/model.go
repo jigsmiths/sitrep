@@ -216,6 +216,9 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.filter = ""
 		m.restoreCursors()
 		return m, nil
+	case config.KeyHelp:
+		m.openReader(helpTitle, m.helpLines())
+		return m, nil
 	}
 
 	row, onRow := m.selected()
