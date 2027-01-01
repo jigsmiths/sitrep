@@ -28,10 +28,10 @@ func TestSnoozingHidesARowInAttentionUntilItsTime(t *testing.T) {
 	h := start(t, 120, 30, attentionAndMine())
 
 	h.press("s")
-	if screen := h.screen(); !strings.Contains(screen, "Snooze app#1 until when?\nh 1 hour · d until 09:00 tomorrow · w 1 week · any other key cancels") {
+	if screen := h.screen(); !strings.Contains(screen, "Snooze app#1 until when?\n1 2 3 hours · d until 09:00 tomorrow · w 1 week · any other key cancels") {
 		t.Fatalf("no question about the time:\n%s", screen)
 	}
-	h.press("h")
+	h.press("1")
 
 	screen := h.screen()
 	if strings.Contains(screen, "fix the login page") || !strings.Contains(screen, "app#1 is snoozed until Tue 10 Mar 15:02") {
@@ -61,9 +61,11 @@ func TestTheSnoozeQuestionFitsANarrowPane(t *testing.T) {
 	}
 }
 
-func TestSnoozeOffersThreeTimes(t *testing.T) {
+func TestSnoozeOffersHoursTomorrowAndAWeek(t *testing.T) {
 	for key, want := range map[string]string{
-		"h": "app#1 is snoozed until Tue 10 Mar 15:02",
+		"1": "app#1 is snoozed until Tue 10 Mar 15:02",
+		"2": "app#1 is snoozed until Tue 10 Mar 16:02",
+		"3": "app#1 is snoozed until Tue 10 Mar 17:02",
 		"d": "app#1 is snoozed until Wed 11 Mar 09:00",
 		"w": "app#1 is snoozed until Tue 17 Mar 14:02",
 	} {
@@ -78,11 +80,13 @@ func TestSnoozeOffersThreeTimes(t *testing.T) {
 func TestAnyOtherKeyCancelsTheSnooze(t *testing.T) {
 	h := start(t, 120, 30, attentionAndMine())
 
-	h.press("s", "esc")
+	for _, key := range []string{"esc", "h", "4"} {
+		h.press("s", key)
 
-	screen := h.screen()
-	if !strings.Contains(screen, "app#1 is not snoozed") || !strings.Contains(screen, "Attention 3 ") {
-		t.Errorf("the snooze was not cancelled:\n%s", screen)
+		screen := h.screen()
+		if !strings.Contains(screen, "app#1 is not snoozed") || !strings.Contains(screen, "Attention 3 ") {
+			t.Errorf("%s did not cancel the snooze:\n%s", key, screen)
+		}
 	}
 }
 
@@ -119,7 +123,7 @@ func TestCapitalSShowsTheSnoozedRowsAndSWakesOne(t *testing.T) {
 		t.Errorf("the row is not awake:\n%s", screen)
 	}
 
-	h.press("s", "h", "S")
+	h.press("s", "1", "S")
 	if screen := h.screen(); strings.Contains(screen, "fix the login page") {
 		t.Errorf("the second S does not hide the snoozed rows again:\n%s", screen)
 	}
@@ -139,7 +143,7 @@ func TestASnoozedTabListsOnlyTheSnoozedRowsAndSWakesOne(t *testing.T) {
 	if screen := h.screen(); strings.Contains(screen, "Snoozed") || h.model.tab != 0 {
 		t.Fatalf("the tab shows or takes the cursor to tab %d while nothing is snoozed:\n%s", h.model.tab, screen)
 	}
-	h.press("s", "d", "j", "s", "h")
+	h.press("s", "d", "j", "s", "1")
 
 	h.press("tab")
 	screen := h.screen()
@@ -173,7 +177,7 @@ func TestASnoozedTabListsOnlyTheSnoozedRowsAndSWakesOne(t *testing.T) {
 
 func TestWakingTheLastSnoozedRowGoesBackToAttention(t *testing.T) {
 	h := start(t, 120, 30, attentionAndSnoozed())
-	h.press("s", "h", "tab")
+	h.press("s", "1", "tab")
 	if h.model.tab != 1 || h.selectedKey() != "app#1" {
 		t.Fatalf("got tab %d on %q, want the Snoozed tab on app#1", h.model.tab, h.selectedKey())
 	}
@@ -200,7 +204,7 @@ func TestWithoutAnAttentionTabTheViewLeavesAnEmptySnoozedTabForTheFirstTab(t *te
 	snapshot := attentionAndSnoozed()
 	snapshot.Tabs[0].Kind = config.TabMine
 	h := start(t, 120, 30, snapshot)
-	h.press("s", "h", "tab")
+	h.press("s", "1", "tab")
 	if h.model.tab != 1 {
 		t.Fatalf("got tab %d, want the Snoozed tab", h.model.tab)
 	}
@@ -219,7 +223,7 @@ func TestASnoozedTabIsNotMarkedForAChangeInARowThatIsAwake(t *testing.T) {
 	changed.Tabs[0].Rows, changed.Tabs[1].Rows = rows, rows
 	h := start(t, 120, 30, attentionAndSnoozed(), changed)
 
-	h.press("j", "s", "h")
+	h.press("j", "s", "1")
 
 	h.press("R")
 
@@ -230,7 +234,7 @@ func TestASnoozedTabIsNotMarkedForAChangeInARowThatIsAwake(t *testing.T) {
 
 func TestATabThatIsNotAttentionKeepsASnoozedRowWithAMark(t *testing.T) {
 	h := start(t, 120, 30, attentionAndMine())
-	h.press("tab", "s", "h")
+	h.press("tab", "s", "1")
 
 	if screen := h.screen(); !strings.HasPrefix(lineOf(screen, "fix the login page"), "z ") || strings.Contains(screen, "1 snoozed · ") {
 		t.Errorf("Mine does not keep the row with its mark:\n%s", screen)
@@ -254,7 +258,7 @@ func TestASnoozeThatCannotBeKeptSaysSo(t *testing.T) {
 	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
 	h.run(h.model.Init())
 
-	h.press("s", "h")
+	h.press("s", "1")
 
 	if screen := h.screen(); !strings.Contains(screen, "app#1 is snoozed until Tue 10 Mar 15:02, but only until sitrep stops:") {
 		t.Errorf("no word that the snooze is not kept:\n%s", screen)
