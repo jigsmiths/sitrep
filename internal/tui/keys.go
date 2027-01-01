@@ -49,11 +49,12 @@ func actionKeys(configured config.Keys) map[string]config.Action {
 
 const rowVariablePrefix = "SITREP_"
 
-var rowVariables = []string{"REPO", "NUMBER", "BRANCH", "URL", "TICKET_KEY", "TICKET_URL"}
+var rowVariables = []string{"KEY", "REPO", "NUMBER", "BRANCH", "URL", "TICKET_KEY", "TICKET_URL"}
 
 func rowEnvironment(row attention.Row, onRow bool) []string {
 	values := map[string]string{}
 	if onRow && row.HasReview() {
+		values["KEY"] = row.Review.Key
 		values["REPO"] = row.Review.Repo
 		values["NUMBER"] = strconv.Itoa(row.Review.Number)
 		values["BRANCH"] = row.Review.HeadBranch

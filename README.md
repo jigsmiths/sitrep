@@ -195,6 +195,7 @@ the cursor reaches the command in these environment variables:
 
 | Variable | Value |
 | --- | --- |
+| `SITREP_KEY` | The short name of the row's pull request as sitrep shows it, such as `app#12`. |
 | `SITREP_REPO` | The repository of the row's pull request, such as `acme/app`. |
 | `SITREP_NUMBER` | The number of the pull request. |
 | `SITREP_BRANCH` | The branch of the pull request. |
@@ -205,6 +206,47 @@ the cursor reaches the command in these environment variables:
 A variable is not set when the row has no such value. Quote each variable, as in `"$SITREP_BRANCH"`: the author
 of a pull request chooses its branch name, and an unquoted one can split into more arguments. sitrep never puts
 a value into the command's text, so a quoted variable cannot run as code.
+
+#### Jump to a terminal tab
+
+A command can take you to the terminal tab where you work on the row. Name each tab after its pull request or
+ticket, such as `app#12 fix login`. Then a script needs two commands of your terminal multiplexer: one that
+lists the tabs with their names, and one that focuses a tab.
+
+This one is for the Rex terminal. It focuses the first tab whose name has the row's `SITREP_KEY` as a word,
+or else its `SITREP_TICKET_KEY`:
+
+```sh
+#!/bin/sh
+for wanted in "$SITREP_KEY" "$SITREP_TICKET_KEY"; do
+  [ -n "$wanted" ] || continue
+  for session in $(rex ls -q --short=false); do
+    window=$(rex window ls -s "$session" --json |
+      jq -r --arg wanted "$wanted" \
+        'first(.windows[] | select((.label // "") | split(" ") | index($wanted)) | .window_id) // empty')
+    if [ -n "$window" ]; then
+      # rex focus alone does not bring another session to the front, so ask the app to show it.
+      app=$(rex client ls --json | jq -r 'first(.clients[] | select(.info.kind == "app") | .client_id) // empty')
+      if [ -n "$app" ]; then
+        exec rex -C "$app" do session.select session_id="$session" window_id="$window" >/dev/null
+      fi
+      exec rex focus -s "$session" "$window"
+    fi
+  done
+done
+echo "no tab for ${SITREP_KEY:-$SITREP_TICKET_KEY}" >&2
+exit 1
+```
+
+```yaml
+keys:
+  - key: J
+    name: tab
+    command: ~/.config/sitrep/jump.sh
+```
+
+For another multiplexer, replace the `rex` commands. The script has `jq` take the wanted name as an
+argument, so the name never becomes part of the `jq` program.
 
 ### GitHub's request limit
 
