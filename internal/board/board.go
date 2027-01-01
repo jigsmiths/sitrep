@@ -32,6 +32,7 @@ type Snapshot struct {
 
 type Tab struct {
 	Title   string
+	Kind    config.TabKind
 	Taken   time.Time
 	Rows    []attention.Row
 	Total   int    // a reviews tab counts every match in the service, which can be more than the rows
@@ -160,7 +161,7 @@ func (b Board) load(ctx context.Context, previous Snapshot, scope fetchScope) Sn
 	}
 	for i, configured := range b.Tabs {
 		tab := &tabs[i]
-		tab.Title = configured.Title
+		tab.Title, tab.Kind = configured.Title, configured.Kind
 		switch configured.Kind {
 		case config.TabInvalid:
 			tab.Problem = configured.Problem

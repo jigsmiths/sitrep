@@ -49,6 +49,8 @@ preview, at the side on a wide terminal and below the table on a narrow one.
 | `t` | Show the unresolved review threads of the row's pull request. Those where someone else spoke last come first. |
 | `d` | Show the diff of the row's pull request. |
 | `M` | Enable auto-merge for the row's pull request. sitrep asks first, and only `y` enables it. |
+| `s` | Snooze the row, or wake a snoozed row. |
+| `S` | Show or hide the snoozed rows of an `attention` tab. |
 | `/` | Filter the rows of every tab by text. `enter` keeps the filter and `esc` clears it. |
 | `r` | Refresh the tab you are on. For a `reviews` tab that is one search. `attention`, `mine` and `tickets` tabs share one fetch, so they refresh together. |
 | `R` | Refresh every tab. After `r` or `R` the view says how many rows changed. |
@@ -67,6 +69,20 @@ conditions are met, with the `merge_method` of the connection.
 
 When a connection fails, its rows from the last refresh that worked stay on screen. The bottom of the view
 names the connection, the problem and the time of those rows, and the other connections keep refreshing.
+
+#### Snooze
+
+`s` hides a row from the `attention` tabs until later. sitrep asks until when: `h` for 1 hour, `d` until 09:00
+tomorrow or `w` for 1 week. Any other key cancels.
+
+- The row comes back at that time, or earlier when its state or reasons change, such as with a new comment.
+- The other tabs keep the row, with a `z` in front of it.
+- An `attention` tab shows how many rows it hides at the bottom right. `S` shows them, and `s` on one wakes it.
+- `sitrep --plain` leaves the snoozed rows out and prints their number to stderr.
+
+The snoozes are in `$XDG_STATE_HOME/sitrep/snoozed.json`, or `~/.local/state/sitrep/snoozed.json` when that
+variable is not set, so they last when sitrep restarts. For each row the file has its links, the time it wakes
+and a hash of its state and reasons.
 
 ### The plain list
 
@@ -184,10 +200,11 @@ keys:
 | `name` | What the view calls the command when it ends. The default is the command itself. |
 
 The actions are `down`, `up`, `top`, `bottom`, `next_tab`, `previous_tab`, `refresh_tab`, `refresh_all`,
-`toggle_preview`, `open`, `open_review`, `open_ticket`, `threads`, `diff` and `auto_merge`.
+`toggle_preview`, `open`, `open_review`, `open_ticket`, `threads`, `diff`, `auto_merge`, `snooze` and
+`show_snoozed`.
 
 - An action keeps its usual key too. To free that key, give it to another entry.
-- `q`, `/`, `esc`, `y` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen.
+- `q`, `/`, `esc`, `y` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen, or the `h`, `d` and `w` of the snooze question.
 - A wrong entry is skipped and named at the bottom of the view. The other entries still work.
 
 A command runs in your `$SHELL` with the terminal to itself, and sitrep comes back when it ends. The row under
@@ -300,6 +317,7 @@ The code is split so that the rules know no service:
 | `internal/connector` | Opens the configured connections and fetches from all of them at the same time. |
 | `internal/attention` | The rules: from reviews and tickets to sorted rows. |
 | `internal/plain` | Prints the rows as text. |
+| `internal/snooze` | Keeps the snoozed rows in the state file. |
 | `internal/board` | Fetches once for the interactive view and sorts the result into the configured tabs. |
 | `internal/tui` | The interactive view. |
 | `internal/config` | Reads the config file. |

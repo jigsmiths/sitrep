@@ -14,6 +14,7 @@ import (
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
+	"github.com/jigsmiths/sitrep/internal/snooze"
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
@@ -28,6 +29,8 @@ type Options struct {
 
 	Keys       config.Keys
 	RunCommand func(command string, rowEnv []string, done func(error) tea.Msg) tea.Cmd
+
+	Snoozes *snooze.Set
 
 	Now      func() time.Time
 	Refresh  time.Duration
@@ -51,6 +54,7 @@ const (
 	browsing mode = iota
 	reading
 	confirmingAutoMerge
+	choosingSnooze
 )
 
 type Model struct {
@@ -61,9 +65,10 @@ type Model struct {
 	width   int
 	height  int
 
-	mode    mode
-	reader  reader
-	toMerge source.Review // only while mode is confirmingAutoMerge
+	mode     mode
+	reader   reader
+	toMerge  source.Review // only while mode is confirmingAutoMerge
+	toSnooze attention.Row
 
 	snapshot      board.Snapshot
 	phase         phase
@@ -74,6 +79,7 @@ type Model struct {
 	filter       string
 	typingFilter bool
 	showPreview  bool
+	showSnoozed  bool
 	notice       string // the answer to the last key, until the next key
 
 	seen    map[string]string // each row's state and reasons in the snapshot, by row id
@@ -193,6 +199,8 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.notice = "Enabling auto-merge for " + m.toMerge.Key + "…"
 		return m, m.enableAutoMerge(m.toMerge)
+	case m.mode == choosingSnooze:
+		return m.onSnoozeKey(name)
 	case m.typingFilter:
 		m.onFilterKey(name, tea.Key(msg).Text)
 		return m, nil
@@ -259,6 +267,13 @@ func (m Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if onRow {
 			return m.act(action, row)
 		}
+	case config.ActionSnooze:
+		if onRow {
+			return m.snoozeOrWake(row), nil
+		}
+	case config.ActionShowSnoozed:
+		m.showSnoozed = !m.showSnoozed
+		m.restoreCursors()
 	}
 	return m, nil
 }
@@ -293,7 +308,7 @@ func (m Model) follow(row attention.Row, url, what string) (tea.Model, tea.Cmd) 
 		m.notice = "This row has no " + what
 		return m, nil
 	}
-	delete(m.changed, rowID(row))
+	delete(m.changed, row.ID())
 	return m, m.open(url)
 }
 
@@ -324,8 +339,8 @@ func refreshedNotice(subject string, snapshot board.Snapshot, refreshed []board.
 			return ""
 		}
 		for _, row := range tab.Rows {
-			if fresh[rowID(row)] {
-				counted[rowID(row)] = true
+			if fresh[row.ID()] {
+				counted[row.ID()] = true
 			}
 		}
 	}
@@ -341,7 +356,7 @@ func (m *Model) apply(snapshot board.Snapshot) (fresh map[string]bool) {
 	seen := map[string]string{}
 	for _, tab := range snapshot.Tabs {
 		for _, row := range tab.Rows {
-			seen[rowID(row)] = row.State.String() + "\n" + strings.Join(row.Reasons, "\n")
+			seen[row.ID()] = row.StateAndReasons()
 		}
 	}
 	if m.phase != firstLoad {
@@ -365,15 +380,14 @@ func (m *Model) apply(snapshot board.Snapshot) (fresh map[string]bool) {
 	return fresh
 }
 
-func rowID(row attention.Row) string {
-	return row.Ticket.URL + "\n" + row.Review.URL
-}
-
 func (m Model) visible(tab int) []attention.Row {
 	if tab >= len(m.snapshot.Tabs) {
 		return nil
 	}
 	rows := m.snapshot.Tabs[tab].Rows
+	if m.hidesSnoozed(tab) {
+		rows, _ = m.options.Snoozes.Split(rows, m.options.Now())
+	}
 	if m.filter == "" {
 		return rows
 	}
@@ -410,7 +424,7 @@ func (m *Model) moveTo(index int) {
 		return
 	}
 	m.leaveRow()
-	m.cursors[m.tab].index, m.cursors[m.tab].id = index, rowID(rows[index])
+	m.cursors[m.tab].index, m.cursors[m.tab].id = index, rows[index].ID()
 	m.scroll()
 }
 
@@ -426,7 +440,7 @@ func (m *Model) switchTab(step int) {
 
 func (m *Model) leaveRow() {
 	if row, onRow := m.selected(); onRow {
-		delete(m.changed, rowID(row))
+		delete(m.changed, row.ID())
 	}
 }
 
@@ -435,13 +449,13 @@ func (m *Model) restoreCursors() {
 	for i := range m.cursors {
 		rows := m.visible(i)
 		c := &m.cursors[i]
-		if at := slices.IndexFunc(rows, func(row attention.Row) bool { return rowID(row) == c.id }); at >= 0 {
+		if at := slices.IndexFunc(rows, func(row attention.Row) bool { return row.ID() == c.id }); at >= 0 {
 			c.index = at
 		}
 		c.index = max(0, min(c.index, len(rows)-1))
 		c.id = ""
 		if len(rows) > 0 {
-			c.id = rowID(rows[c.index])
+			c.id = rows[c.index].ID()
 		}
 	}
 	m.scroll()

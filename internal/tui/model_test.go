@@ -14,20 +14,22 @@ import (
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
+	"github.com/jigsmiths/sitrep/internal/snooze"
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
 var clock = time.Date(2026, 3, 10, 14, 2, 5, 0, time.UTC)
 
 type harness struct {
-	t        *testing.T
-	model    Model
-	queue    []board.Snapshot // what each load answers, in order. The last one repeats.
-	loads    []board.Snapshot // the snapshot each load started from, for one tab or all
-	tabLoads []int
-	opened   []string
-	openErr  error
-	quit     bool
+	t            *testing.T
+	model        Model
+	queue        []board.Snapshot // what each load answers, in order. The last one repeats.
+	loads        []board.Snapshot // the snapshot each load started from, for one tab or all
+	tabLoads     []int
+	opened       []string
+	openErr      error
+	quit         bool
+	clockAdvance time.Duration
 
 	discussions []source.Discussion
 	diff        string
@@ -76,7 +78,8 @@ func newHarness(t *testing.T, problems []config.Problem, snapshots ...board.Snap
 			h.asked = append(h.asked, "merge "+r.Key)
 			return h.actionErr
 		},
-		Now:      func() time.Time { return clock },
+		Snoozes:  snooze.InMemory(),
+		Now:      func() time.Time { return clock.Add(h.clockAdvance) },
 		Refresh:  time.Millisecond,
 		Titles:   titles,
 		Problems: problems,

@@ -40,7 +40,7 @@ const (
 	tableWidthForReasons = 80
 )
 
-const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · / filter · r refresh tab · R refresh all · P preview · q quit"
+const help = "↑↓ move · tab switch · enter open · p review · l ticket · t threads · d diff · M auto-merge · s snooze · S snoozed · / filter · r refresh tab · R refresh all · P preview · q quit"
 
 type layout struct {
 	footer        []string
@@ -133,12 +133,12 @@ func (m Model) tabBar() string {
 		label := tab.Title
 		if m.phase != firstLoad {
 			count := tab.Total
-			if m.filter != "" {
+			if m.filter != "" || m.hidesSnoozed(i) {
 				count = len(m.visible(i))
 			}
 			label += fmt.Sprintf(" %d", count)
 		}
-		if slices.ContainsFunc(tab.Rows, func(row attention.Row) bool { return m.changed[rowID(row)] }) {
+		if slices.ContainsFunc(tab.Rows, func(row attention.Row) bool { return m.changed[row.ID()] }) {
 			label += " •"
 		}
 		if tab.Problem != "" {
@@ -219,14 +219,21 @@ func (m Model) table(l layout) []string {
 	c := m.cursors[m.tab]
 	for i := c.top; i < len(rows) && i < c.top+l.tableRows; i++ {
 		row := rows[i]
+		_, snoozed := m.snoozedUntil(row)
 		paint := func(style lipgloss.Style, text string) string {
+			if snoozed {
+				style = m.styles.faint
+			}
 			if i == c.index {
 				style = style.Background(m.styles.selectedBackground)
 			}
 			return style.Render(text)
 		}
 		mark := ""
-		if m.changed[rowID(row)] {
+		switch {
+		case snoozed:
+			mark = snoozedMark
+		case m.changed[row.ID()]:
 			mark = "•"
 		}
 		lines = append(lines, line(paint, mark, row.State.String(), row.Key, m.age(row), reasons[i], row.Title, m.styles.states[row.State]))
@@ -254,7 +261,11 @@ func (m Model) previewLines(l layout) []string {
 	}
 	head := m.styles.states[row.State].Render(row.State.String()) + gap + m.styles.bold.Render(row.Key)
 	lines := []string{ansi.Truncate(head, l.previewWidth, "…")}
-	for _, text := range []string{strings.Join(row.Reasons, ", "), "", row.Preview} {
+	why := strings.Join(row.Reasons, ", ")
+	if until, snoozed := m.snoozedUntil(row); snoozed {
+		why = "snoozed until " + until.Format(wakeFormat) + "\n" + why
+	}
+	for _, text := range []string{why, "", row.Preview} {
 		style := m.styles.plain
 		if len(lines) == 1 {
 			style = m.styles.secondary
@@ -295,6 +306,12 @@ func (m Model) footer() []string {
 		lines = append(lines, m.styles.mark.Render(m.notice))
 	}
 
+	if m.mode == choosingSnooze {
+		// On a narrow pane the choices need the whole line, so the status gives way.
+		question := "Snooze " + m.toSnooze.Key + " until when?"
+		return append(lines, m.styles.mark.Render(question), m.styles.mark.Render(snoozeChoices))
+	}
+
 	left, status := m.styles.faint.Render(help), m.status()
 	switch {
 	case m.mode == confirmingAutoMerge:
@@ -315,6 +332,9 @@ func (m Model) status() string {
 	var parts []string
 	if m.filter != "" && !m.typingFilter {
 		parts = append(parts, "filter: "+m.filter)
+	}
+	if count := m.snoozedCount(m.tab); count > 0 {
+		parts = append(parts, fmt.Sprintf("%d snoozed", count))
 	}
 	switch {
 	case m.phase == refreshingOneTab:
