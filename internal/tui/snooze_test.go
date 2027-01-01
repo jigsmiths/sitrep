@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,109 @@ func TestCapitalSShowsTheSnoozedRowsAndSWakesOne(t *testing.T) {
 	h.press("s", "h", "S")
 	if screen := h.screen(); strings.Contains(screen, "fix the login page") {
 		t.Errorf("the second S does not hide the snoozed rows again:\n%s", screen)
+	}
+}
+
+func attentionAndSnoozed() board.Snapshot {
+	snapshot := twoTabs()
+	snapshot.Tabs[0].Kind = config.TabAttention
+	snapshot.Tabs[1] = tab("Snoozed", snapshot.Tabs[0].Rows...)
+	snapshot.Tabs[1].Kind = config.TabSnoozed
+	return snapshot
+}
+
+func TestASnoozedTabListsOnlyTheSnoozedRowsAndSWakesOne(t *testing.T) {
+	h := start(t, 120, 30, attentionAndSnoozed())
+	h.press("tab")
+	if screen := h.screen(); strings.Contains(screen, "Snoozed") || h.model.tab != 0 {
+		t.Fatalf("the tab shows or takes the cursor to tab %d while nothing is snoozed:\n%s", h.model.tab, screen)
+	}
+	h.press("s", "d", "j", "s", "h")
+
+	h.press("tab")
+	screen := h.screen()
+	if !strings.Contains(screen, "Attention 1 ") || !strings.Contains(screen, "Snoozed 2 ") {
+		t.Fatalf("the tabs do not count 1 awake and 2 snoozed:\n%s", screen)
+	}
+	if !strings.Contains(screen, "fix the login page") || !strings.Contains(screen, "bump the parser") || strings.Contains(screen, "export the report") {
+		t.Fatalf("the tab does not list exactly the two snoozed rows:\n%s", screen)
+	}
+	if strings.Contains(screen, "2 snoozed · ") {
+		t.Errorf("the status counts hidden rows on a tab that hides none:\n%s", screen)
+	}
+
+	h.press("S")
+	if screen := h.screen(); strings.Contains(screen, "export the report") {
+		t.Errorf("S brought an awake row into the tab:\n%s", screen)
+	}
+
+	h.press("g", "s")
+	screen = h.screen()
+	if !strings.Contains(screen, "app#1 is awake") || !strings.Contains(screen, "Snoozed 1 ") || h.selectedKey() != "lib#4" {
+		t.Errorf("the woken row did not leave the tab, with the cursor on %q:\n%s", h.selectedKey(), screen)
+	}
+
+	h.clockAdvance = time.Hour
+	h.press("j")
+	if screen := h.screen(); strings.Contains(screen, "Snoozed") || h.model.tab != 0 || !strings.Contains(screen, "bump the parser") {
+		t.Errorf("after the last row's time came, the view is on tab %d, want Attention without a Snoozed tab:\n%s", h.model.tab, screen)
+	}
+}
+
+func TestWakingTheLastSnoozedRowGoesBackToAttention(t *testing.T) {
+	h := start(t, 120, 30, attentionAndSnoozed())
+	h.press("s", "h", "tab")
+	if h.model.tab != 1 || h.selectedKey() != "app#1" {
+		t.Fatalf("got tab %d on %q, want the Snoozed tab on app#1", h.model.tab, h.selectedKey())
+	}
+
+	h.press("s")
+
+	screen := h.screen()
+	if h.model.tab != 0 || strings.Contains(screen, "Snoozed") || !strings.Contains(screen, "app#1 is awake") || !strings.Contains(screen, "Attention 3 ") {
+		t.Errorf("got tab %d, want Attention with the row back and no Snoozed tab:\n%s", h.model.tab, screen)
+	}
+}
+
+func TestAFilterDoesNotBringBackASnoozedTabWithNoRows(t *testing.T) {
+	h := start(t, 120, 30, attentionAndSnoozed())
+
+	h.press("/", "a", "p", "p", "enter")
+
+	if screen := h.screen(); strings.Contains(screen, "Snoozed") {
+		t.Errorf("the tab shows while nothing is snoozed:\n%s", screen)
+	}
+}
+
+func TestWithoutAnAttentionTabTheViewLeavesAnEmptySnoozedTabForTheFirstTab(t *testing.T) {
+	snapshot := attentionAndSnoozed()
+	snapshot.Tabs[0].Kind = config.TabMine
+	h := start(t, 120, 30, snapshot)
+	h.press("s", "h", "tab")
+	if h.model.tab != 1 {
+		t.Fatalf("got tab %d, want the Snoozed tab", h.model.tab)
+	}
+
+	h.press("s")
+
+	if screen := h.screen(); h.model.tab != 0 || strings.Contains(screen, "Snoozed") {
+		t.Errorf("got tab %d, want the first tab and no Snoozed tab:\n%s", h.model.tab, screen)
+	}
+}
+
+func TestASnoozedTabIsNotMarkedForAChangeInARowThatIsAwake(t *testing.T) {
+	changed := attentionAndSnoozed()
+	rows := slices.Clone(changed.Tabs[0].Rows)
+	rows[0].Reasons = []string{"2 threads"}
+	changed.Tabs[0].Rows, changed.Tabs[1].Rows = rows, rows
+	h := start(t, 120, 30, attentionAndSnoozed(), changed)
+
+	h.press("j", "s", "h")
+
+	h.press("R")
+
+	if screen := h.screen(); !strings.Contains(screen, "Attention 2 •") || !strings.Contains(screen, "Snoozed 1 ") || strings.Contains(screen, "Snoozed 1 •") {
+		t.Errorf("want the mark on Attention alone:\n%s", screen)
 	}
 }
 

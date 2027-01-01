@@ -129,15 +129,22 @@ func (m Model) fitToTerminal(body, footer []string) []string {
 func (m Model) tabBar() string {
 	labels := make([]string, len(m.snapshot.Tabs))
 	for i, tab := range m.snapshot.Tabs {
+		if m.isHiddenTab(i) {
+			continue
+		}
 		label := tab.Title
 		if m.phase != firstLoad {
 			count := tab.Total
-			if m.filter != "" || m.hidesSnoozed(i) {
+			if m.filter != "" || m.hidesSnoozed(i) || m.listsOnlySnoozed(i) {
 				count = len(m.visible(i))
 			}
 			label += fmt.Sprintf(" %d", count)
 		}
-		if slices.ContainsFunc(tab.Rows, func(row attention.Row) bool { return m.changed[row.ID()] }) {
+		rows := tab.Rows
+		if m.listsOnlySnoozed(i) {
+			_, rows = m.options.Snoozes.Split(rows, m.options.Now())
+		}
+		if slices.ContainsFunc(rows, func(row attention.Row) bool { return m.changed[row.ID()] }) {
 			label += " •"
 		}
 		if tab.Problem != "" {

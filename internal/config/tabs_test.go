@@ -32,6 +32,8 @@ tabs:
     type: mine
   - title: Work
     type: tickets
+  - title: Later
+    type: snoozed
 `)
 	cfg, problems, err := Load(path)
 	if err != nil || len(problems) != 0 {
@@ -45,6 +47,7 @@ tabs:
 		{Title: "Approved", Kind: TabReviews, Connection: "code", Filters: "is:open author:@me review:approved"},
 		{Title: "Mine", Kind: TabMine},
 		{Title: "Work", Kind: TabTickets},
+		{Title: "Later", Kind: TabSnoozed},
 	}
 	if !slices.Equal(cfg.Tabs, want) {
 		t.Errorf("tabs: got %+v, want %+v", cfg.Tabs, want)

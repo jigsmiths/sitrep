@@ -71,6 +71,18 @@ func (m Model) leavesOutSnoozed(tab int) bool {
 	return tab < len(m.snapshot.Tabs) && m.snapshot.Tabs[tab].Kind == config.TabAttention
 }
 
+func (m Model) listsOnlySnoozed(tab int) bool {
+	return tab < len(m.snapshot.Tabs) && m.snapshot.Tabs[tab].Kind == config.TabSnoozed
+}
+
+func (m Model) isHiddenTab(tab int) bool {
+	if !m.listsOnlySnoozed(tab) {
+		return false
+	}
+	_, snoozed := m.options.Snoozes.Split(m.snapshot.Tabs[tab].Rows, m.options.Now())
+	return len(snoozed) == 0
+}
+
 func (m Model) hidesSnoozed(tab int) bool {
 	return !m.showSnoozed && m.leavesOutSnoozed(tab)
 }

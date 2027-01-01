@@ -146,6 +146,29 @@ func TestATicketsTabShowsTheAssignedTicketsAndRefreshesWithTheLists(t *testing.T
 	}
 }
 
+func TestASnoozedTabGetsTheAttentionRowsAndRefreshesWithTheLists(t *testing.T) {
+	codeSource, b := fixture()
+	b.Tabs = append(b.Tabs, config.Tab{Title: "Snoozed", Kind: config.TabSnoozed})
+	const snoozedTab = 4
+
+	first := b.Load(context.Background(), Snapshot{})
+
+	tab := first.Tabs[snoozedTab]
+	if got, want := summary(tab.Rows), summary(first.Tabs[attentionTab].Rows); !slices.Equal(got, want) || tab.Problem != "" {
+		t.Errorf("the snoozed tab: got %q and problem %q, want the rows of attention %q", got, tab.Problem, want)
+	}
+
+	later := nine.Add(time.Minute)
+	b.Now = func() time.Time { return later }
+	second := b.LoadTab(context.Background(), first, snoozedTab)
+	if codeSource.listed != 2 || len(codeSource.queries) != 1 {
+		t.Errorf("got %d fetches of the lists and %d searches, want 2 and the first load's 1", codeSource.listed, len(codeSource.queries))
+	}
+	if !second.Tabs[snoozedTab].Taken.Equal(later) {
+		t.Errorf("taken: got %v, want %v", second.Tabs[snoozedTab].Taken, later)
+	}
+}
+
 func TestLoadTabWithoutASnapshotLoadsEverything(t *testing.T) {
 	codeSource, b := fixture()
 

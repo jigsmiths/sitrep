@@ -82,6 +82,8 @@ tomorrow or `w` for 1 week. Any other key cancels.
 - The row comes back at that time, or earlier when its state or reasons change, such as with a new comment.
 - The other tabs keep the row, with a `z` in front of it.
 - An `attention` tab shows how many rows it hides at the bottom right. `S` shows them, and `s` on one wakes it.
+- A tab of the type `snoozed` lists the snoozed rows by themselves. `s` on a row there wakes it. The tab
+  shows only while a row is snoozed, and when its last row wakes the view goes back to the `attention` tab.
 - `sitrep --plain` leaves the snoozed rows out and prints their number to stderr.
 
 The snoozes are in `$XDG_STATE_HOME/sitrep/snoozed.json`, or `~/.local/state/sitrep/snoozed.json` when that
@@ -166,6 +168,7 @@ Every entry under `tabs` is one tab of the interactive view, in that order. With
 | `attention` | The list of `--plain`, from every connection. | |
 | `mine` | Your open pull requests, from every connection. | |
 | `tickets` | Every open ticket assigned to you, from every connection. | |
+| `snoozed` | The rows of `attention` that are snoozed now. The tab shows only while a row is snoozed. | |
 | `reviews` | The pull requests that one connection finds for `filters`, at most 30, newest first. The tab's number is the count of all matches. | `connection` and `filters` |
 
 `filters` is in the search syntax of the connection's service. For `github` that is the
