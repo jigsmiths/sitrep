@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/jigsmiths/sitrep/internal/alert"
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
@@ -175,6 +176,10 @@ func (a app) interactive(ctx context.Context, cfg config.Config, problems []conf
 		RunCommand: tui.RunInShell,
 
 		Snoozes: snoozes,
+
+		Alerts:          cfg.Alerts,
+		Notify:          alert.Send,
+		RunAlertCommand: tui.RunAlertCommand,
 
 		Now:      time.Now,
 		Refresh:  cfg.Refresh,

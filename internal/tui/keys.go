@@ -79,7 +79,7 @@ func withoutRowVariables(env []string) []string {
 	return slices.DeleteFunc(env, func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 		rowVariable, prefixed := strings.CutPrefix(name, rowVariablePrefix)
-		return prefixed && slices.Contains(rowVariables, rowVariable)
+		return prefixed && (slices.Contains(rowVariables, rowVariable) || slices.Contains(alertVariables, rowVariable))
 	})
 }
 

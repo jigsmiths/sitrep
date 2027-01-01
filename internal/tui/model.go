@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/jigsmiths/sitrep/internal/alert"
 	"github.com/jigsmiths/sitrep/internal/attention"
 	"github.com/jigsmiths/sitrep/internal/board"
 	"github.com/jigsmiths/sitrep/internal/config"
@@ -31,6 +32,10 @@ type Options struct {
 	RunCommand func(command string, rowEnv []string, done func(error) tea.Msg) tea.Cmd
 
 	Snoozes *snooze.Set
+
+	Alerts          []config.Alert
+	Notify          func(alert.Notice) error
+	RunAlertCommand func(command string, env []string) error
 
 	Now      func() time.Time
 	Refresh  time.Duration
@@ -81,6 +86,8 @@ type Model struct {
 	showPreview  bool
 	showSnoozed  bool
 	notice       string // the answer to the last key, until the next key
+
+	needsOfAwakeAttentionRows alert.NeedsByRowID
 
 	seen    map[string]string // each row's state and reasons in the snapshot, by row id
 	changed map[string]bool   // rows that differ from the snapshot before, until the cursor has left them
@@ -135,6 +142,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = refreshedNotice(msg.snapshot.Tabs[tab].Title, msg.snapshot, []board.Tab{msg.snapshot.Tabs[tab]}, fresh)
 		case refreshingOnRequest:
 			m.notice = refreshedNotice("Everything", msg.snapshot, msg.snapshot.Tabs, fresh)
+		}
+		if asked == firstLoad {
+			return m, m.announce(firstSnapshot)
+		}
+		return m, m.announce(laterSnapshot)
+	case alertsSentMsg:
+		if msg.err != nil {
+			m.notice = "An alert could not be sent: " + msg.err.Error()
 		}
 	case openedMsg:
 		if msg.err != nil {
