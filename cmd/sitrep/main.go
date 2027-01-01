@@ -155,6 +155,9 @@ func (a app) interactive(ctx context.Context, cfg config.Config, problems []conf
 		Diff:            tabs.Diff,
 		EnableAutoMerge: tabs.EnableAutoMerge,
 
+		Keys:       cfg.Keys,
+		RunCommand: tui.RunInShell,
+
 		Now:      time.Now,
 		Refresh:  cfg.Refresh,
 		Titles:   titles,

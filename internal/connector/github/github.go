@@ -46,7 +46,7 @@ fragment withThreads on PullRequest{
 
 const fragment = `
 fragment pr on PullRequest{
-  url number title state updatedAt isDraft reviewDecision mergeable
+  url number title state updatedAt isDraft reviewDecision mergeable headRefName
   repository{nameWithOwner}
   author{login __typename}
   commits(last:1){nodes{commit{statusCheckRollup{state}}}}
@@ -63,6 +63,7 @@ type pullRequest struct {
 	IsDraft        bool
 	ReviewDecision string
 	Mergeable      string
+	HeadRefName    string
 	Repository     struct{ NameWithOwner string }
 	Author         struct {
 		Login    string
@@ -291,6 +292,7 @@ func reviews(pulls []pullRequest, viewer string) []source.Review {
 			Key:         fmt.Sprintf("%s#%d", path.Base(pr.Repository.NameWithOwner), pr.Number),
 			Repo:        pr.Repository.NameWithOwner,
 			Number:      pr.Number,
+			HeadBranch:  pr.HeadRefName,
 			Title:       pr.Title,
 			Author:      loginOrGhost(pr.Author.Login),
 			AuthorIsBot: pr.Author.Typename == "Bot",

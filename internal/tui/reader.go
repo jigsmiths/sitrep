@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/jigsmiths/sitrep/internal/config"
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
@@ -74,7 +75,7 @@ func (m *Model) scrollReader(by int) {
 
 func (m *Model) onReaderKey(name string) {
 	switch name {
-	case "esc", "q":
+	case config.KeyLeave, config.KeyQuit:
 		m.mode = browsing
 		m.reader = reader{}
 	case "j", "down":

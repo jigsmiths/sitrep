@@ -32,8 +32,8 @@ func TestLoad(t *testing.T) {
 	path := writeConfig(t, `
 refresh: 30s
 tabs: [all, reviews]
-keys:
-  open: enter
+theme:
+  accent: blue
 repo_paths:
   acme/app: ~/src/app
 connections:

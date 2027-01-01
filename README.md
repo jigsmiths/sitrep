@@ -163,6 +163,49 @@ reasons. A ticket that `Attention` leaves out, because nobody has started it and
 
 A wrong tab keeps its place and shows its problem, and the other tabs load.
 
+### Keys
+
+`keys` moves an action of the view to another key, or gives a key a command of your own.
+
+```yaml
+keys:
+  - key: o
+    action: open_review
+  - key: w
+    name: worktree
+    command: cd ~/src/"$SITREP_REPO" && git switch "$SITREP_BRANCH"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `key` | The key, such as `w`, `W` or `ctrl+e`. |
+| `action` | An action of the view, from the list below. |
+| `command` | A shell command. An entry has an `action` or a `command`, not both. |
+| `name` | What the view calls the command when it ends. The default is the command itself. |
+
+The actions are `down`, `up`, `top`, `bottom`, `next_tab`, `previous_tab`, `refresh_tab`, `refresh_all`,
+`toggle_preview`, `open`, `open_review`, `open_ticket`, `threads`, `diff` and `auto_merge`.
+
+- An action keeps its usual key too. To free that key, give it to another entry.
+- `q`, `/`, `esc`, `y` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen.
+- A wrong entry is skipped and named at the bottom of the view. The other entries still work.
+
+A command runs in your `$SHELL` with the terminal to itself, and sitrep comes back when it ends. The row under
+the cursor reaches the command in these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `SITREP_REPO` | The repository of the row's pull request, such as `acme/app`. |
+| `SITREP_NUMBER` | The number of the pull request. |
+| `SITREP_BRANCH` | The branch of the pull request. |
+| `SITREP_URL` | The link to the pull request. |
+| `SITREP_TICKET_KEY` | The row's ticket, such as `T-1`. |
+| `SITREP_TICKET_URL` | The link to the ticket. |
+
+A variable is not set when the row has no such value. Quote each variable, as in `"$SITREP_BRANCH"`: the author
+of a pull request chooses its branch name, and an unquoted one can split into more arguments. sitrep never puts
+a value into the command's text, so a quoted variable cannot run as code.
+
 ### GitHub's request limit
 
 GitHub allows 5,000 points of GraphQL requests an hour. A refresh costs about 20 points for the lists, and 1 or 2

@@ -59,6 +59,7 @@ type Review struct {
 	Key         string // short name in the service's own style, such as "app#12"
 	Repo        string // full path on the host, such as "acme/app"
 	Number      int
+	HeadBranch  string
 	Title       string
 	Author      string
 	AuthorIsBot bool

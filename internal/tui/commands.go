@@ -53,6 +53,11 @@ type autoMergeMsg struct {
 	err error
 }
 
+type commandDoneMsg struct {
+	name string
+	err  error
+}
+
 func (m Model) threads(r source.Review) tea.Cmd {
 	return func() tea.Msg {
 		discussions, err := m.options.Threads(m.ctx, r)
