@@ -299,6 +299,9 @@ alerts:
 sitrep shows the alert with `osascript` on macOS and with `notify-send` on Linux. The text of the alert is an
 argument of that command and never part of a script.
 
+A click on that alert does not lead to the row. On macOS it opens Script Editor, because `osascript` sends the
+alert, and on Linux it does nothing. For a click that does something, give the entry a `command`.
+
 A `command` runs in your `$SHELL` in the background, for 10 seconds at most. It gets the alert in these
 variables, and for an alert about one row also the row's variables from [Keys](#keys):
 
