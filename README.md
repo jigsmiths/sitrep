@@ -76,8 +76,8 @@ names the connection, the problem and the time of those rows, and the other conn
 
 #### Snooze
 
-`s` hides a row from the `attention` tabs until later. sitrep asks until when: `h` for 1 hour, `d` until 09:00
-tomorrow or `w` for 1 week. Any other key cancels.
+`s` hides a row from the `attention` tabs until later. sitrep asks until when: `1`, `2` or `3` for that many
+hours, `d` until 09:00 tomorrow or `w` for 1 week. Any other key cancels.
 
 - The row comes back at that time, or earlier when its state or reasons change, such as with a new comment.
 - The other tabs keep the row, with a `z` in front of it.
@@ -211,7 +211,7 @@ The actions are `down`, `up`, `top`, `bottom`, `next_tab`, `previous_tab`, `refr
 `show_snoozed`.
 
 - An action keeps its usual key too. To free that key, give it to another entry.
-- `q`, `/`, `esc`, `y`, `?` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen, or the `h`, `d` and `w` of the snooze question.
+- `q`, `/`, `esc`, `y`, `?` and `ctrl+c` cannot change. Neither can the keys of the threads and diff screen, or the `1`, `2`, `3`, `d` and `w` of the snooze question.
 - A wrong entry is skipped and named at the bottom of the view. The other entries still work.
 
 A command runs in your `$SHELL` with the terminal to itself, and sitrep comes back when it ends. The row under

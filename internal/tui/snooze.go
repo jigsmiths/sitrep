@@ -9,8 +9,9 @@ import (
 	"github.com/jigsmiths/sitrep/internal/config"
 )
 
+var snoozeHoursOfKey = map[string]time.Duration{"1": time.Hour, "2": 2 * time.Hour, "3": 3 * time.Hour}
+
 const (
-	keySnoozeHour     = "h"
 	keySnoozeTomorrow = "d"
 	keySnoozeWeek     = "w"
 
@@ -18,14 +19,15 @@ const (
 	week             = 7 * 24 * time.Hour
 	wakeFormat       = "Mon 2 Jan 15:04"
 
-	snoozeChoices = "h 1 hour · d until 09:00 tomorrow · w 1 week · any other key cancels"
+	snoozeChoices = "1 2 3 hours · d until 09:00 tomorrow · w 1 week · any other key cancels"
 	snoozedMark   = "z"
 )
 
 func snoozeUntil(key string, now time.Time) (until time.Time, chosen bool) {
+	if hours, isHourKey := snoozeHoursOfKey[key]; isHourKey {
+		return now.Add(hours), true
+	}
 	switch key {
-	case keySnoozeHour:
-		return now.Add(time.Hour), true
 	case keySnoozeTomorrow:
 		return time.Date(now.Year(), now.Month(), now.Day()+1, tomorrowWakeHour, 0, 0, 0, now.Location()), true
 	case keySnoozeWeek:
