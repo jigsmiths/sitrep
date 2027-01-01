@@ -166,6 +166,8 @@ func (m Merge) String() string {
 }
 
 type Ticket struct {
+	Connection string
+
 	Key      string
 	Title    string
 	URL      string

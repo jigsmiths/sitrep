@@ -130,6 +130,7 @@ func fetch(ctx context.Context, c Connection) Answer {
 	wg.Wait()
 	a.Reviews.Authored, a.Reviews.Requested = withConnection(c, a.Reviews.Authored), withConnection(c, a.Reviews.Requested)
 	a.Reviews.ReviewedOfOthers = withConnection(c, a.Reviews.ReviewedOfOthers)
+	a.Tickets.Assigned, a.Tickets.Notified = ticketsWithConnection(c, a.Tickets.Assigned), ticketsWithConnection(c, a.Tickets.Notified)
 
 	switch {
 	case reviewsErr == nil && ticketsErr == nil:
@@ -208,6 +209,14 @@ func within[T any](ctx context.Context, c Connection, call func(context.Context)
 
 func withConnection(c Connection, reviews []source.Review) []source.Review {
 	named := slices.Clone(reviews)
+	for i := range named {
+		named[i].Connection = c.Name
+	}
+	return named
+}
+
+func ticketsWithConnection(c Connection, tickets []source.Ticket) []source.Ticket {
+	named := slices.Clone(tickets)
 	for i := range named {
 		named[i].Connection = c.Name
 	}

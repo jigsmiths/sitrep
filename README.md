@@ -269,6 +269,49 @@ keys:
 For another multiplexer, replace the `rex` commands. The script has `jq` take the wanted name as an
 argument, so the name never becomes part of the `jq` program.
 
+### Alerts
+
+Without an `alerts` section sitrep sends no desktop alerts. Each entry turns them on for one connection:
+
+```yaml
+alerts:
+  - connection: work-linear
+  - connection: personal-github
+    states: [reply, review]
+  - connection: work-github
+    command: ~/bin/notify.sh
+```
+
+| Key | Value |
+| --- | --- |
+| `connection` | The name of a connection. Its data decides when this entry alerts. |
+| `states` | Alert only for a reason in one of these [states](#states), in lower case. Without it every state alerts. |
+| `command` | A shell command to run in place of the alert of the system. |
+
+- After a refresh, a row in the `attention` tab alerts when it needs something that it did not need before,
+  such as a new comment. A row that is new alerts too.
+- A row that joins a ticket and a pull request alerts under the connection that the new reason comes from. A
+  comment on the ticket alerts under the ticket's connection, and a failing check under the pull request's.
+- The first load sends no alerts, and a snoozed row sends none. When a snoozed row comes back, it alerts.
+- More than 3 alerts from one entry in one refresh become one alert that counts the rows.
+- A wrong entry is skipped and named at the bottom of the view. So is an alert that cannot be sent.
+
+sitrep shows the alert with `osascript` on macOS and with `notify-send` on Linux. The text of the alert is an
+argument of that command and never part of a script.
+
+A `command` runs in your `$SHELL` in the background, for 10 seconds at most. It gets the alert in these
+variables, and for an alert about one row also the row's variables from [Keys](#keys):
+
+| Variable | Value |
+| --- | --- |
+| `SITREP_ALERT_TITLE` | The first line of the alert, such as `REPLY app#12`. |
+| `SITREP_ALERT_BODY` | The rest of the alert: the new reasons and the row's title. |
+| `SITREP_STATE` | The state of the most urgent new reason, such as `REPLY`. Only for one row. |
+| `SITREP_REASON` | The new reasons. Only for one row. |
+| `SITREP_TITLE` | The row's title. Only for one row. |
+
+Quote the variables in the command, as for a key's command.
+
 ### GitHub's request limit
 
 GitHub allows 5,000 points of GraphQL requests an hour. A refresh costs about 20 points for the lists, and 1 or 2
@@ -322,6 +365,7 @@ The code is split so that the rules know no service:
 | `internal/attention` | The rules: from reviews and tickets to sorted rows. |
 | `internal/plain` | Prints the rows as text. |
 | `internal/snooze` | Keeps the snoozed rows in the state file. |
+| `internal/alert` | Decides which changes get a desktop alert, and builds the alert. |
 | `internal/board` | Fetches once for the interactive view and sorts the result into the configured tabs. |
 | `internal/tui` | The interactive view. |
 | `internal/config` | Reads the config file. |

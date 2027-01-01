@@ -32,6 +32,38 @@ func (s State) String() string {
 	return [...]string{"REPLY", "FIX", "MERGE", "TEST", "REVIEW", "WAITING", "DRAFT", "TODO", "MERGED", "CLOSED"}[s]
 }
 
+func States() []State {
+	var states []State
+	for state := Reply; state <= Closed; state++ {
+		states = append(states, state)
+	}
+	return states
+}
+
+func StateNames() []string {
+	var names []string
+	for _, state := range States() {
+		names = append(names, strings.ToLower(state.String()))
+	}
+	slices.Sort(names)
+	return names
+}
+
+func StateNamed(name string) (State, bool) {
+	for _, state := range States() {
+		if strings.ToLower(state.String()) == name {
+			return state, true
+		}
+	}
+	return Reply, false
+}
+
+type Need struct {
+	State      State
+	Reason     string
+	Connection string
+}
+
 type Subject int
 
 const (
@@ -45,6 +77,7 @@ type Row struct {
 	Key     string
 	Title   string
 	Reasons []string
+	Needs   []Need
 	OpenURL string // where the most urgent reason points
 	Subject Subject
 	Review  source.Review
@@ -65,6 +98,15 @@ type signal struct {
 	reason string
 	url    string
 	quote  string // the comment that waits for a reply, when there is one
+
+	connection string
+}
+
+func from(connection string, signals []signal) []signal {
+	for i := range signals {
+		signals[i].connection = connection
+	}
+	return signals
 }
 
 const quoteLimit = 300
@@ -129,7 +171,7 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		if r.AuthorIsBot {
 			continue
 		}
-		signals := []signal{{state: Review, reason: "review requested by " + r.Author, url: r.URL}}
+		signals := []signal{{state: Review, reason: "review requested by " + r.Author, url: r.URL, connection: r.Connection}}
 		if at := slices.IndexFunc(reviews.ReviewedOfOthers, func(reviewed source.Review) bool { return reviewed.URL == r.URL }); at >= 0 {
 			signals = append(signals, repliesToViewer(reviews.ReviewedOfOthers[at])...)
 		}
@@ -166,7 +208,7 @@ func AssignedTickets(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		if shown[t.URL] {
 			continue
 		}
-		signals := append(replySignals(t), signal{state: Todo, reason: t.Status, url: t.URL})
+		signals := append(replySignals(t), signal{state: Todo, reason: t.Status, url: t.URL, connection: t.Connection})
 		rows = append(rows, newRow(t.Key, t.Title, signals, SubjectTicket, source.Review{}, t))
 	}
 
@@ -190,9 +232,9 @@ func ForReview(r source.Review) Row {
 	signals := reviewSignals(r)
 	switch r.Status {
 	case source.StatusMerged:
-		signals = []signal{{state: Merged, reason: "merged", url: r.URL}}
+		signals = []signal{{state: Merged, reason: "merged", url: r.URL, connection: r.Connection}}
 	case source.StatusClosed:
-		signals = []signal{{state: Closed, reason: "closed", url: r.URL}}
+		signals = []signal{{state: Closed, reason: "closed", url: r.URL, connection: r.Connection}}
 	}
 	return newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{})
 }
@@ -246,7 +288,7 @@ func reviewSignals(r source.Review) []signal {
 		}
 		signals = append(signals, signal{state: Waiting, reason: reason, url: r.URL})
 	}
-	return signals
+	return from(r.Connection, signals)
 }
 
 func repliesToViewer(r source.Review) []signal {
@@ -260,9 +302,9 @@ func repliesToViewer(r source.Review) []signal {
 	case 0:
 		return nil
 	case 1:
-		return []signal{{state: Reply, reason: "reply from " + owed[0].Author, url: owed[0].URL, quote: quote(owed[0])}}
+		return from(r.Connection, []signal{{state: Reply, reason: "reply from " + owed[0].Author, url: owed[0].URL, quote: quote(owed[0])}})
 	}
-	return []signal{{state: Reply, reason: fmt.Sprintf("%d replies", len(owed)), url: owed[0].URL, quote: quote(owed[0])}}
+	return from(r.Connection, []signal{{state: Reply, reason: fmt.Sprintf("%d replies", len(owed)), url: owed[0].URL, quote: quote(owed[0])}})
 }
 
 func replySignals(t source.Ticket) []signal {
@@ -273,7 +315,7 @@ func replySignals(t source.Ticket) []signal {
 	if !needsReply(last) {
 		return nil
 	}
-	return []signal{{state: Reply, reason: "comment from " + last.Author, url: last.URL, quote: quote(last)}}
+	return from(t.Connection, []signal{{state: Reply, reason: "comment from " + last.Author, url: last.URL, quote: quote(last)}})
 }
 
 // idleSignal is the state of a started ticket that has no open review and no comment to answer.
@@ -281,11 +323,11 @@ func idleSignal(t source.Ticket) signal {
 	merged := slices.ContainsFunc(t.Links, func(l source.Link) bool { return l.Merged })
 	switch {
 	case t.Phase == source.PhaseTesting:
-		return signal{state: Test, reason: t.Status, url: t.URL}
+		return signal{state: Test, reason: t.Status, url: t.URL, connection: t.Connection}
 	case merged:
-		return signal{state: Test, reason: t.Status + ", PR merged", url: t.URL}
+		return signal{state: Test, reason: t.Status + ", PR merged", url: t.URL, connection: t.Connection}
 	default:
-		return signal{state: Waiting, reason: t.Status, url: t.URL}
+		return signal{state: Waiting, reason: t.Status, url: t.URL, connection: t.Connection}
 	}
 }
 
@@ -311,6 +353,7 @@ func newRow(key, title string, signals []signal, subject Subject, r source.Revie
 			r.Key, r.Title, r.Decision, r.Checks, r.Merge, r.URL))
 	}
 	for _, s := range signals {
+		row.Needs = append(row.Needs, Need{State: s.state, Reason: s.reason, Connection: s.connection})
 		row.Reasons = append(row.Reasons, s.reason)
 		if s.quote != "" {
 			preview = append(preview, s.quote)
