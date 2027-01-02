@@ -165,17 +165,25 @@ func reviewRow(state attention.State, key, title string, reasons ...string) atte
 		status = source.StatusMerged
 	}
 	return attention.Row{
-		State: state, Key: key, Title: title, Reasons: reasons, OpenURL: url + "#thread",
+		State: state, Key: key, Title: title, Reasons: reasons, Needs: needsOf(state, reasons), OpenURL: url + "#thread",
 		Subject: attention.SubjectReview,
 		Review:  source.Review{URL: url, Key: key, Title: title, Status: status, Updated: clock.Add(-49 * time.Hour)},
 		Preview: key + "  " + title + "\nreview: approved  CI: passing  merge: clean\n" + url,
 	}
 }
 
+func needsOf(state attention.State, reasons []string) []attention.Need {
+	needs := make([]attention.Need, len(reasons))
+	for i, reason := range reasons {
+		needs[i] = attention.Need{State: state, Reason: reason}
+	}
+	return needs
+}
+
 func ticketRow(state attention.State, key, title string, reasons ...string) attention.Row {
 	url := "https://work.example.test/" + key
 	return attention.Row{
-		State: state, Key: key, Title: title, Reasons: reasons, OpenURL: url,
+		State: state, Key: key, Title: title, Reasons: reasons, Needs: needsOf(state, reasons), OpenURL: url,
 		Subject: attention.SubjectTicket,
 		Ticket:  source.Ticket{URL: url, Key: key, Title: title},
 		Preview: key + "  In Progress\n" + title + "\n" + url,

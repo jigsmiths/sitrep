@@ -32,6 +32,7 @@ func alertFor(connection string) config.Alert {
 }
 
 func needing(row attention.Row, connection string) attention.Row {
+	row.Needs = nil
 	for _, reason := range row.Reasons {
 		row.Needs = append(row.Needs, attention.Need{State: row.State, Reason: reason, Connection: connection})
 	}

@@ -7,6 +7,21 @@ import (
 	"github.com/jigsmiths/sitrep/internal/source"
 )
 
+func TestATicketsRowSharesStateAndReasonsInEveryTabWithItsAttentionRow(t *testing.T) {
+	reviews := source.ReviewSet{Authored: []source.Review{review(1, approved)}}
+	tickets := source.TicketSet{Assigned: []source.Ticket{ticket("T-1", linked(1))}}
+
+	inAttention, inTickets := Rows(reviews, tickets)[0], AssignedTickets(reviews, tickets)[0]
+
+	if slices.Equal(inAttention.Reasons, inTickets.Reasons) {
+		t.Fatalf("both rows have the reasons %q, want the status added in tickets", inTickets.Reasons)
+	}
+	got, want := inTickets.StateAndReasonsInEveryTab(), inAttention.StateAndReasonsInEveryTab()
+	if inAttention.ID() != inTickets.ID() || got != want {
+		t.Errorf("got %q in tickets, want %q as in attention", got, want)
+	}
+}
+
 func TestTicketsShowsEveryAssignedTicket(t *testing.T) {
 	reviews := source.ReviewSet{
 		Authored:  []source.Review{review(1, approved), review(2), review(3)},
