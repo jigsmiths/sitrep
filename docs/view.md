@@ -78,7 +78,7 @@ Each row has one state, the most urgent of its reasons. The rows are sorted in t
 
 | State | Meaning |
 | --- | --- |
-| `REPLY` | Someone waits for your answer. A reviewer has the last word in an open thread of your pull request, someone else has the last word in an open thread that you started on a pull request you reviewed, or the newest comment on a ticket is from someone else and you have not reacted to it. |
+| `REPLY` | Someone waits for your answer. A reviewer has the last word in an open thread of your pull request, someone else has the last word in an open thread that you started on a pull request you reviewed, someone mentioned you on a pull request, or the newest comment on a ticket is from someone else and you have not reacted to it. |
 | `FIX` | Your pull request needs work: changes requested, CI failing or conflicts. |
 | `MERGE` | Your pull request is approved. |
 | `TEST` | Your ticket is in one of the `test_statuses`, or it is in progress and its pull request is merged. |
@@ -96,3 +96,7 @@ What gets a row:
 - Each open pull request where your review is requested.
 - Each open pull request of someone else that you reviewed, when someone answered a thread you started. sitrep
   reads the 20 that changed last, and the first 20 threads of each.
+- Each pull request where someone mentioned you by name in the last 14 days and you have not read the GitHub
+  notification. A pull request that already has a row gets the reason `mentioned` instead of a second row.
+  Opening the pull request in the browser marks the notification as read, so the reason goes at the next refresh.
+  sitrep reads the 200 unread notifications that changed last.

@@ -46,6 +46,7 @@ Every entry is one connection. You can have several of the same type, each with 
 | `timeout` | every type | How long to wait for this connection. The default is `10s`. |
 | `merge_method` | `github` | How auto-merge merges: `merge`, `squash` or `rebase`. The default is `merge`. |
 | `skip_reviewed` | `github` | Set it to `true` to leave out the pull requests you reviewed. A refresh then costs about 9 points less. The default is `false`. |
+| `skip_mentions` | `github` | Set it to `true` to leave out the pull requests that mention you. sitrep then does not read your GitHub notifications. The default is `false`. |
 | `env_file` | `linear` | A shell env file with a line such as `LINEAR_API_KEY=...` or `export LINEAR_API_KEY="..."`. |
 | `test_statuses` | `linear` | The status names that mean a ticket waits for you to test it. The default is none. |
 
@@ -92,3 +93,7 @@ more for all `reviews` tabs together. The default `refresh` of `5m` uses about 2
 
 About 9 of the 20 points pay for the pull requests you reviewed. `skip_reviewed: true` on the connection
 leaves them out.
+
+The mentions come from your notifications, which is a REST request and costs no GraphQL points. A `gh` login
+that cannot read notifications makes the connection report a problem. `gh auth refresh -s notifications`
+gives the login that right, and `skip_mentions: true` leaves the mentions out.

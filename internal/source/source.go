@@ -46,6 +46,7 @@ type ReviewSet struct {
 	Authored         []Review // open reviews that the viewer wrote
 	Requested        []Review // open reviews that wait for the viewer's review
 	ReviewedOfOthers []Review
+	Mentioned        []Review // reviews with an unread mention of the viewer, with only the fields that name them
 }
 
 type TicketSet struct {

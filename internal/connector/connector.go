@@ -95,6 +95,7 @@ func Merge(answers []Answer) Result {
 		result.Reviews.Authored = append(result.Reviews.Authored, a.Reviews.Authored...)
 		result.Reviews.Requested = append(result.Reviews.Requested, a.Reviews.Requested...)
 		result.Reviews.ReviewedOfOthers = append(result.Reviews.ReviewedOfOthers, a.Reviews.ReviewedOfOthers...)
+		result.Reviews.Mentioned = append(result.Reviews.Mentioned, a.Reviews.Mentioned...)
 		result.Tickets.Assigned = append(result.Tickets.Assigned, a.Tickets.Assigned...)
 		result.Tickets.Notified = append(result.Tickets.Notified, a.Tickets.Notified...)
 		for _, message := range a.Failed {
@@ -129,7 +130,7 @@ func fetch(ctx context.Context, c Connection) Answer {
 	}
 	wg.Wait()
 	a.Reviews.Authored, a.Reviews.Requested = withConnection(c, a.Reviews.Authored), withConnection(c, a.Reviews.Requested)
-	a.Reviews.ReviewedOfOthers = withConnection(c, a.Reviews.ReviewedOfOthers)
+	a.Reviews.ReviewedOfOthers, a.Reviews.Mentioned = withConnection(c, a.Reviews.ReviewedOfOthers), withConnection(c, a.Reviews.Mentioned)
 	a.Tickets.Assigned, a.Tickets.Notified = ticketsWithConnection(c, a.Tickets.Assigned), ticketsWithConnection(c, a.Tickets.Notified)
 
 	switch {

@@ -122,14 +122,25 @@ const quoteLimit = 300
 // Rows are most urgent first. A ticket and a review that it links to share a row.
 func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 	var rows []Row
-	shownWithTicket := map[string]bool{}
+	hasRow := map[string]bool{}
+
+	mentioned := map[string]bool{}
+	for _, r := range reviews.Mentioned {
+		mentioned[r.URL] = true
+	}
+	withMention := func(r source.Review, signals []signal) []signal {
+		if !mentioned[r.URL] {
+			return signals
+		}
+		return append(signals, signal{state: Reply, reason: "mentioned", url: r.URL, connection: r.Connection})
+	}
 
 	for _, t := range tickets.Assigned {
 		var linked []source.Review
 		for _, r := range reviews.Authored {
 			if linksTo(t, r.URL) {
 				linked = append(linked, r)
-				shownWithTicket[r.URL] = true
+				hasRow[r.URL] = true
 			}
 		}
 		started := t.Phase != source.PhaseQueued
@@ -148,7 +159,7 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		}
 		for _, r := range linked {
 			signals := slices.Clone(ticketSignals)
-			for _, s := range reviewSignals(r) {
+			for _, s := range withMention(r, reviewSignals(r)) {
 				if len(linked) > 1 {
 					s.reason = r.Key + " " + s.reason
 				}
@@ -169,12 +180,12 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 	}
 
 	for _, r := range reviews.Authored {
-		if !shownWithTicket[r.URL] {
-			rows = append(rows, newRow(r.Key, r.Title, reviewSignals(r), SubjectReview, r, source.Ticket{}))
+		if !hasRow[r.URL] {
+			rows = append(rows, newRow(r.Key, r.Title, withMention(r, reviewSignals(r)), SubjectReview, r, source.Ticket{}))
+			hasRow[r.URL] = true
 		}
 	}
 
-	shownAsRequested := map[string]bool{}
 	for _, r := range reviews.Requested {
 		if r.AuthorIsBot {
 			continue
@@ -183,13 +194,20 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 		if at := slices.IndexFunc(reviews.ReviewedOfOthers, func(reviewed source.Review) bool { return reviewed.URL == r.URL }); at >= 0 {
 			signals = append(signals, repliesToViewer(reviews.ReviewedOfOthers[at])...)
 		}
-		rows = append(rows, newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{}))
-		shownAsRequested[r.URL] = true
+		rows = append(rows, newRow(r.Key, r.Title, withMention(r, signals), SubjectReview, r, source.Ticket{}))
+		hasRow[r.URL] = true
 	}
 
 	for _, r := range reviews.ReviewedOfOthers {
-		if signals := repliesToViewer(r); len(signals) > 0 && !shownAsRequested[r.URL] {
+		if signals := withMention(r, repliesToViewer(r)); len(signals) > 0 && !hasRow[r.URL] {
 			rows = append(rows, newRow(r.Key, r.Title, signals, SubjectReview, r, source.Ticket{}))
+			hasRow[r.URL] = true
+		}
+	}
+
+	for _, r := range reviews.Mentioned {
+		if !hasRow[r.URL] {
+			rows = append(rows, newRow(r.Key, r.Title, withMention(r, nil), SubjectReview, r, source.Ticket{}))
 		}
 	}
 
@@ -206,7 +224,7 @@ func Rows(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 func AssignedTickets(reviews source.ReviewSet, tickets source.TicketSet) []Row {
 	var rows []Row
 	shown := map[string]bool{}
-	for _, row := range Rows(source.ReviewSet{Authored: reviews.Authored}, source.TicketSet{Assigned: tickets.Assigned}) {
+	for _, row := range Rows(source.ReviewSet{Authored: reviews.Authored, Mentioned: reviews.Mentioned}, source.TicketSet{Assigned: tickets.Assigned}) {
 		if row.HasTicket() {
 			rows = append(rows, row)
 			shown[row.Ticket.URL] = true
