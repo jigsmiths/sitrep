@@ -232,6 +232,27 @@ func TestASnoozedTabIsNotMarkedForAChangeInARowThatIsAwake(t *testing.T) {
 	}
 }
 
+func TestATicketsTabMarksARowThatWasSnoozedInAttention(t *testing.T) {
+	snapshot := twoTabs()
+	snapshot.Tabs[0].Kind = config.TabAttention
+	inTickets := snapshot.Tabs[0].Rows[1]
+	inTickets.Reasons = []string{"In Progress", "QA"}
+	snapshot.Tabs[1] = tab("Tickets", inTickets)
+	snapshot.Tabs[1].Kind = config.TabTickets
+	h := start(t, 120, 30, snapshot)
+	h.press("j", "s", "1")
+
+	h.press("tab")
+
+	if screen := h.screen(); !strings.HasPrefix(lineOf(screen, "export the report"), "z ") {
+		t.Fatalf("the row has no mark in Tickets:\n%s", screen)
+	}
+	h.press("s")
+	if screen := h.screen(); !strings.Contains(screen, "T-7 is awake") {
+		t.Errorf("s in Tickets did not wake the row:\n%s", screen)
+	}
+}
+
 func TestATabThatIsNotAttentionKeepsASnoozedRowWithAMark(t *testing.T) {
 	h := start(t, 120, 30, attentionAndMine())
 	h.press("tab", "s", "1")

@@ -81,7 +81,7 @@ func Load(path string, now time.Time) (*Set, error) {
 
 func (s *Set) Until(row attention.Row, now time.Time) (time.Time, bool) {
 	e, known := s.entries[row.ID()]
-	if !known || !e.Until.After(now) || e.Signature != hashOfStateAndReasons(row) {
+	if !known || !e.Until.After(now) || e.Signature != hashOfStateAndReasonsInEveryTab(row) {
 		return time.Time{}, false
 	}
 	return e.Until, true
@@ -99,7 +99,7 @@ func (s *Set) Split(rows []attention.Row, now time.Time) (awake, snoozed []atten
 }
 
 func (s *Set) Snooze(row attention.Row, until time.Time) error {
-	s.entries[row.ID()] = entry{Until: until, Signature: hashOfStateAndReasons(row)}
+	s.entries[row.ID()] = entry{Until: until, Signature: hashOfStateAndReasonsInEveryTab(row)}
 	return s.persist()
 }
 
@@ -116,8 +116,8 @@ func (s *Set) persist() error {
 }
 
 // A hash keeps the text of a comment or a status out of the file.
-func hashOfStateAndReasons(row attention.Row) string {
-	sum := sha256.Sum256([]byte(row.StateAndReasons()))
+func hashOfStateAndReasonsInEveryTab(row attention.Row) string {
+	sum := sha256.Sum256([]byte(row.StateAndReasonsInEveryTab()))
 	return hex.EncodeToString(sum[:])
 }
 

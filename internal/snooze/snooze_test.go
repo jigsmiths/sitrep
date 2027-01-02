@@ -15,10 +15,15 @@ import (
 var now = time.Date(2026, 3, 10, 14, 0, 0, 0, time.UTC)
 
 func row(key string, reasons ...string) attention.Row {
+	needs := make([]attention.Need, len(reasons))
+	for i, reason := range reasons {
+		needs[i] = attention.Need{State: attention.Reply, Reason: reason}
+	}
 	return attention.Row{
 		State:   attention.Reply,
 		Key:     key,
 		Reasons: reasons,
+		Needs:   needs,
 		Subject: attention.SubjectReview,
 		Review:  source.Review{Key: key, URL: "https://code.example/acme/" + key},
 	}
@@ -48,6 +53,19 @@ func TestASnoozedRowStaysSnoozedUntilItsTime(t *testing.T) {
 	}
 	if _, snoozed := set.Until(row("app#2", "comment from alice"), now); snoozed {
 		t.Error("another row is snoozed")
+	}
+}
+
+func TestASnoozedRowStaysSnoozedInATabThatShowsMoreReasons(t *testing.T) {
+	set := InMemory()
+	if err := set.Snooze(row("app#1", "comment from alice"), now.Add(time.Hour)); err != nil {
+		t.Fatalf("Snooze: %v", err)
+	}
+	withStatus := row("app#1", "comment from alice")
+	withStatus.Reasons = []string{"In Progress", "comment from alice"}
+
+	if _, snoozed := set.Until(withStatus, now); !snoozed {
+		t.Error("the row with its status among the reasons is awake")
 	}
 }
 

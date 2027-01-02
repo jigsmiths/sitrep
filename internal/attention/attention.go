@@ -89,6 +89,14 @@ func (r Row) ID() string { return r.Ticket.URL + "\n" + r.Review.URL }
 
 func (r Row) StateAndReasons() string { return r.State.String() + "\n" + strings.Join(r.Reasons, "\n") }
 
+func (r Row) StateAndReasonsInEveryTab() string {
+	text := r.State.String()
+	for _, need := range r.Needs {
+		text += "\n" + need.Reason
+	}
+	return text
+}
+
 func (r Row) HasReview() bool { return r.Subject != SubjectTicket }
 
 func (r Row) HasTicket() bool { return r.Subject != SubjectReview }
