@@ -16,7 +16,7 @@ func TestReviewsAsksForThreadsOnlyOnAuthoredAndReviewedPullRequests(t *testing.T
 		asked = args[len(args)-1]
 		return []byte(`{"data": {"viewer": {"login": "me"}, "mine": {"nodes": []}, "review": {"nodes": []}}}`), nil
 	}
-	if _, err := New(run).Reviews(context.Background()); err != nil {
+	if _, err := New(withoutNotifications(run)).Reviews(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 

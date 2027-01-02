@@ -29,7 +29,7 @@ func TestReviewsGivesTheReviewsTheViewerReviewed(t *testing.T) {
 		return []byte(reviewedAnswer), nil
 	}
 
-	got, err := New(run).Reviews(context.Background())
+	got, err := New(withoutNotifications(run)).Reviews(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestSkipReviewedLeavesTheSearchOut(t *testing.T) {
 		asked = args[len(args)-1]
 		return []byte(`{"data": {"viewer": {"login": "me"}, "mine": {"nodes": []}, "review": {"nodes": []}}}`), nil
 	}
-	c := New(run)
+	c := New(withoutNotifications(run))
 	c.skipReviewed = true
 
 	got, err := c.Reviews(context.Background())

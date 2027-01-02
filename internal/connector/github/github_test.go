@@ -53,7 +53,7 @@ const answer = `{"data": {
 }}`
 
 func answering(stdout string) Runner {
-	return func(context.Context, ...string) ([]byte, error) { return []byte(stdout), nil }
+	return withoutNotifications(func(context.Context, ...string) ([]byte, error) { return []byte(stdout), nil })
 }
 
 func TestReviewsTranslatesPullRequests(t *testing.T) {
@@ -165,7 +165,7 @@ func TestReviewsAsksGHForBothSearches(t *testing.T) {
 		args = a
 		return []byte(`{"data": {"viewer": {"login": "me"}, "mine": {"nodes": []}, "review": {"nodes": []}}}`), nil
 	}
-	if _, err := New(run).Reviews(context.Background()); err != nil {
+	if _, err := New(withoutNotifications(run)).Reviews(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 

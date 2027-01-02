@@ -312,7 +312,12 @@ func githubAnswering(t *testing.T, mine, review []obj) *github.Connector {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return github.New(func(context.Context, ...string) ([]byte, error) { return answer, nil })
+	return github.New(func(_ context.Context, args ...string) ([]byte, error) {
+		if slices.Contains(args, "notifications") {
+			return []byte("[]"), nil
+		}
+		return answer, nil
+	})
 }
 
 func githubDown() *github.Connector {

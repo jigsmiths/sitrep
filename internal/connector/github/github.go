@@ -3,6 +3,7 @@ package github
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jigsmiths/sitrep/internal/config"
@@ -99,6 +101,8 @@ type Connector struct {
 	run          Runner
 	mergeMethod  string
 	skipReviewed bool
+	skipMentions bool
+	now          func() time.Time
 }
 
 var mergeMethods = []string{"merge", "squash", "rebase"}
@@ -107,12 +111,14 @@ func Open(c config.Connection) (*Connector, error) {
 	var options struct {
 		MergeMethod  string `yaml:"merge_method"`
 		SkipReviewed bool   `yaml:"skip_reviewed"`
+		SkipMentions bool   `yaml:"skip_mentions"`
 	}
 	if err := c.Decode(&options); err != nil {
 		return nil, err
 	}
 	connector := New(runGH)
 	connector.skipReviewed = options.SkipReviewed
+	connector.skipMentions = options.SkipMentions
 	if options.MergeMethod != "" {
 		if !slices.Contains(mergeMethods, options.MergeMethod) {
 			return nil, fmt.Errorf("unknown merge_method %q: use one of %s", options.MergeMethod, strings.Join(mergeMethods, ", "))
@@ -123,7 +129,7 @@ func Open(c config.Connection) (*Connector, error) {
 }
 
 func New(run Runner) *Connector {
-	return &Connector{run: run, mergeMethod: mergeMethods[0]}
+	return &Connector{run: run, mergeMethod: mergeMethods[0], now: time.Now}
 }
 
 const threadsQuery = `
@@ -208,8 +214,15 @@ func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
 	if c.skipReviewed {
 		query = queryStart + queryEnd
 	}
+	var mentioned []source.Review
+	var mentionsErr error
+	var wg sync.WaitGroup
+	if !c.skipMentions {
+		wg.Go(func() { mentioned, mentionsErr = c.mentioned(ctx) })
+	}
 	out, err := c.run(ctx, "api", "graphql", "-f", "query="+query)
-	if err != nil {
+	wg.Wait()
+	if err := cmp.Or(err, mentionsErr); err != nil {
 		return source.ReviewSet{}, err
 	}
 	var answer struct {
@@ -228,7 +241,69 @@ func (c *Connector) Reviews(ctx context.Context) (source.ReviewSet, error) {
 		Authored:         reviews(answer.Data.Mine.Nodes, viewer),
 		Requested:        reviews(answer.Data.Review.Nodes, viewer),
 		ReviewedOfOthers: reviews(answer.Data.Reviewed.Nodes, viewer),
+		Mentioned:        mentioned,
 	}, nil
+}
+
+const (
+	mentionWindow = 14 * 24 * time.Hour
+	// The most that GitHub gives in one page of notifications.
+	notificationsPerPage = 50
+	maxNotificationPages = 4
+
+	mentionReason      = "mention"
+	pullRequestSubject = "PullRequest"
+)
+
+type notification struct {
+	Reason  string
+	Subject struct {
+		Title  string
+		APIURL string `json:"url"`
+		Type   string
+	}
+	Repository struct {
+		FullName string `json:"full_name"`
+		HTMLURL  string `json:"html_url"`
+	}
+}
+
+// GitHub lists only unread notifications unless asked for all, so a mention goes once the user has opened its pull request.
+func (c *Connector) mentioned(ctx context.Context) ([]source.Review, error) {
+	since := c.now().Add(-mentionWindow).UTC().Format(time.RFC3339)
+	var mentioned []source.Review
+	for pageNumber := 1; pageNumber <= maxNotificationPages; pageNumber++ {
+		out, err := c.run(ctx, "api", "notifications", "--method", "GET", "-f", "participating=true", "-f", "since="+since,
+			"-f", fmt.Sprintf("per_page=%d", notificationsPerPage), "-f", fmt.Sprintf("page=%d", pageNumber))
+		var failed commandFailed
+		switch {
+		case errors.As(err, &failed):
+			return nil, fmt.Errorf("gh cannot read your notifications (%s): run gh auth refresh -s notifications, or set skip_mentions: true for this connection", failed.detail)
+		case err != nil:
+			return nil, err
+		}
+		var page []notification
+		if err := json.Unmarshal(out, &page); err != nil {
+			return nil, fmt.Errorf("gh api gave notifications that cannot be read (%w): update gh and try again", err)
+		}
+		for _, n := range page {
+			number, err := strconv.Atoi(path.Base(n.Subject.APIURL))
+			if n.Reason != mentionReason || n.Subject.Type != pullRequestSubject || err != nil {
+				continue
+			}
+			mentioned = append(mentioned, source.Review{
+				URL:    fmt.Sprintf("%s/pull/%d", n.Repository.HTMLURL, number),
+				Key:    fmt.Sprintf("%s#%d", path.Base(n.Repository.FullName), number),
+				Repo:   n.Repository.FullName,
+				Number: number,
+				Title:  n.Subject.Title,
+			})
+		}
+		if len(page) < notificationsPerPage {
+			break
+		}
+	}
+	return mentioned, nil
 }
 
 // The queries travel as variables, so their text cannot change the request.
